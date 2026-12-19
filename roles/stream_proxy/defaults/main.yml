@@ -1,3 +1,7 @@
 # Path to local mediamtx source checkout (fork with SRTLA support)
 stream_proxy__mediamtx_repo: "https://github.com/thejoeejoee/mediamtx.git"
-stream_proxy__mediamtx_commit: "ef579b29ab12f1e98a0a1b826af0322e7f528c00"  # head of feat/srtla-support (keepalive echo fix)
+stream_proxy__mediamtx_commit: "ec5b2f66cf70b7da7ab62f496a52f0f22050504e"  # feat/srt-lossmaxttl: feat/srtla-support + srtLossMaxTTL + read deadline fix
+# SRT packet reorder tolerance in packets (srtLossMaxTTL): bonded senders (SRTLA) deliver packets out of
+# order, and without a tolerance every reordered packet is NAKed and retransmitted (40 % of the packets
+# in the broadcast-over-lte lab). 50 ≈ 130–170 ms at 3–4 Mbit/s. 0 = off.
+stream_proxy__srt_lossmaxttl: 50

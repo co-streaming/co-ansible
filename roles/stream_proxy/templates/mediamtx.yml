@@ -19,6 +19,7 @@ webrtcLocalUDPAddress: 0.0.0.0:8189
 # downstream feeds
 srt: true
 srtAddress: 0.0.0.0:8890
+srtLossMaxTTL: {{ stream_proxy__srt_lossmaxttl }}
 
 srtla: yes
 srtlaAddress: 0.0.0.0:8891
