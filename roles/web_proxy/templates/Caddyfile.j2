@@ -116,6 +116,18 @@ auth.{{ web_proxy__domain }} {
         file_server
     }
 
+{% if telemetry__remote_write_users | default({}) | length > 0 %}
+    # Prometheus remote write from the backpacks (vmagent): basic auth, no SSO
+    handle /prometheus/api/v1/write {
+        basic_auth {
+{% for user, hash in telemetry__remote_write_users.items() %}
+            {{ user }} {{ hash }}
+{% endfor %}
+        }
+        reverse_proxy localhost:9090
+    }
+
+{% endif %}
     # Prometheus — admin or telemetry group, do not strip /prometheus
     handle /prometheus/* {
         import require_telemetry_group

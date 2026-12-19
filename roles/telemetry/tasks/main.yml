@@ -1,9 +1,20 @@
+# Absolute paths: inside the Galaxy role, relative ones would resolve against its own directories
+- name: Locate own Prometheus config template and rules
+  set_fact:
+    _telemetry__prometheus_template: "{{ role_path }}/templates/prometheus.yml.j2"
+    _telemetry__rules_glob: "{{ role_path }}/files/rules/*.yml"
+
 - name: Install Prometheus
   block:
     - include_role:
         name: prometheus.prometheus.prometheus
       vars:
         prometheus_web_listen_address: "localhost:9090"
+        prometheus_config_file: "{{ _telemetry__prometheus_template }}"
+        prometheus_alert_rules_files: ["{{ _telemetry__rules_glob }}"]
+        # backpacks push via remote write (vmagent), see defaults/main.yml
+        prometheus_config_flags_extra:
+          web.enable-remote-write-receiver: ""
         prometheus_web_external_url: "/prometheus"
         ansible_fqdn: "csos.josefkolar.cz"
         prometheus_scrape_configs:
@@ -127,6 +138,16 @@
   template:
     src: mediamtx-dashboard.json
     dest: /var/lib/grafana/dashboards/mediamtx.json
+    owner: grafana
+    group: grafana
+    mode: '0644'
+  become: true
+
+# copied as is: Grafana's ${...} and Prometheus {{ $labels }} must not go through Jinja
+- name: Deploy backpack dashboard
+  copy:
+    src: dashboards/backpack.json
+    dest: /var/lib/grafana/dashboards/backpack.json
     owner: grafana
     group: grafana
     mode: '0644'

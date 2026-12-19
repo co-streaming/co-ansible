@@ -67,6 +67,9 @@ paths:
 
   demo: {}
   x/demo: {}
+  # ČO backpack (co-streaming/broadcast-over-lte): H.265 over SRTLA (:8891), streamid publish:x/backpack1:U:P
+  backpack1: {}
+  x/backpack1: {}
 
   # restreaming to arbitrary RTMP/SRT URLs (list loaded from /etc/mediamtx/restream.targets)
   restream:

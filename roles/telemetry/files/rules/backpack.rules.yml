@@ -1,0 +1,61 @@
+# Alert rules for the backpacks (#72), for the hub Prometheus in co-ansible (ADR 0004).
+# Samples arrive via vmagent remote write with the external label `backpack`.
+# Route them in Alertmanager only while an event is scheduled; a powered-off backpack is normal.
+groups:
+  - name: backpack
+    rules:
+      - alert: BackpackNoSignal
+        expr: streamd_slate == 1
+        for: 10s
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.backpack }}: no camera on air (NO SIGNAL slate)"
+
+      - alert: BackpackStreamRestarted
+        expr: increase(streamd_output_starts_total[5m]) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.backpack }}: the outgoing stream restarted (viewers reconnect)"
+
+      - alert: BackpackBitrateAtFloor
+        # not while the slate is on air: the encoder is at STREAMD_SLATE_BPS then on purpose (#87)
+        expr: streamd_bitrate_bps <= 1.5e6 and streamd_slate == 0
+        for: 30s
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.backpack }}: ABR at the floor ({{ $value | humanize }}bps)"
+
+      - alert: BackpackPictureWithoutSound
+        expr: streamd_audio_capture_up == 0 and streamd_input_up == 1
+        for: 10s
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.backpack }}: picture without HDMI audio"
+
+      - alert: BackpackAVDrift
+        expr: abs(streamd_av_offset_ms) > 100
+        for: 30s
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.backpack }}: A/V offset {{ $value }} ms"
+
+      - alert: BackpackSingleLink
+        expr: srtla_send_active_links < 2
+        for: 2m
+        labels: {severity: info}
+        annotations:
+          summary: "{{ $labels.backpack }}: bonding down to {{ $value }} link(s)"
+
+      - alert: BackpackHot
+        expr: max by (backpack) (node_thermal_zone_temp) > 85
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.backpack }}: {{ $value }} °C"
+
+      # no samples for 5 min (all links down, powered off, vmagent buffering); alert only during events
+      - alert: BackpackSilent
+        expr: time() - max by (backpack) (max_over_time(timestamp(streamd_up_seconds)[1h:1m])) > 300
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.backpack }}: no data for {{ $value | humanizeDuration }}"
