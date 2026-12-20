@@ -1,8 +1,15 @@
 # Absolute paths: inside the Galaxy role, relative ones would resolve against its own directories
-- name: Locate own Prometheus config template and rules
+- name: Locate own Prometheus config template
   set_fact:
     _telemetry__prometheus_template: "{{ role_path }}/templates/prometheus.yml.j2"
-    _telemetry__rules_glob: "{{ role_path }}/files/rules/*.yml"
+
+# Backpack alert rules were dropped before they were ever loaded; remove the copy a failed
+# deploy left behind.
+- name: Remove the backpack alert rules
+  become: true
+  file:
+    path: /etc/prometheus/rules/backpack.rules.yml
+    state: absent
 
 - name: Install Prometheus
   block:
@@ -11,7 +18,6 @@
       vars:
         prometheus_web_listen_address: "localhost:9090"
         prometheus_config_file: "{{ _telemetry__prometheus_template }}"
-        prometheus_alert_rules_files: ["{{ _telemetry__rules_glob }}"]
         # backpacks push via remote write (vmagent), see defaults/main.yml
         prometheus_config_flags_extra:
           web.enable-remote-write-receiver: ""

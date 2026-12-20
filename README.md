@@ -36,8 +36,7 @@ The ČO backpacks ([broadcast-over-lte](https://github.com/co-streaming/broadcas
 to `https://HOST/prometheus/api/v1/write` (basic auth, no SSO) and buffer on disk while offline.
 Prometheus runs with the remote-write receiver and accepts samples up to `telemetry__out_of_order_window` (1h) late.
 The write endpoint is only exposed once `telemetry__remote_write_users` (`{user: bcrypt hash}`, from
-`caddy hash-password`) is set in the vault. Alert rules: `roles/telemetry/files/rules/backpack.rules.yml`
-(no Alertmanager yet; visible in Prometheus/Grafana). Dashboard: "ČO backpack".
+`caddy hash-password`) is set in the vault. Dashboard: "ČO backpack".
 
 ### Stream debugging
 

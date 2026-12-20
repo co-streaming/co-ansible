@@ -15,7 +15,9 @@ storage:
     retention:
       time: {{ prometheus_storage_retention }}
       size: {{ prometheus_storage_retention_size }}
+{% if prometheus_storage_retention_percentage is defined %}
       percentage: {{ prometheus_storage_retention_percentage }}
+{% endif %}
 {% endif %}
     # remote-written samples from the backpacks arrive late after an outage (vmagent disk buffer)
     out_of_order_time_window: {{ telemetry__out_of_order_window }}
