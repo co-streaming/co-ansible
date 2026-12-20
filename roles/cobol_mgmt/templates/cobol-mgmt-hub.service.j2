@@ -1,0 +1,17 @@
+# Managed by Ansible (co-ansible cobol_mgmt)
+[Unit]
+Description=ČOBOL management network: routes to the backpacks over live tunnels, MPTCP endpoints
+After=network-online.target wg-quick@wg-m0.service
+Wants=network-online.target
+
+[Service]
+Environment=HUB_TUNNELS={{ cobol_mgmt__tunnels }}
+Environment=HUB_MGMT_IP={{ cobol_mgmt__mgmt_ip }}
+Environment=HUB_BACKPACKS={{ cobol_mgmt__backpacks | map(attribute='index') | join(' ') }}
+Environment=HUB_DEAD_AFTER={{ cobol_mgmt__dead_after }}
+ExecStart=/usr/local/sbin/cobol-mgmt-hub
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

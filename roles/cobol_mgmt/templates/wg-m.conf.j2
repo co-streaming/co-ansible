@@ -1,0 +1,15 @@
+# Managed by Ansible (co-ansible cobol_mgmt). Tunnel slot {{ m }}: one peer per backpack.
+[Interface]
+PrivateKey = {{ cobol_mgmt__privkeys[m] }}
+Address = 10.98.{{ m }}.1/24
+ListenPort = {{ cobol_mgmt__port_base + m }}
+MTU = {{ cobol_mgmt__mtu }}
+# routes, MPTCP endpoints and failover: cobol-mgmt-hub
+Table = off
+{% for b in cobol_mgmt__backpacks %}
+
+[Peer]
+# {{ b.name }} via its slot {{ m }}
+PublicKey = {{ b.pubkeys[m] }}
+AllowedIPs = 10.99.10.{{ b.index }}/32, 10.98.{{ m }}.{{ 10 + b.index }}/32
+{% endfor %}

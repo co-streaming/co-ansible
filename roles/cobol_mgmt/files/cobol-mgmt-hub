@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Hub side of the ČOBOL management network (broadcast-over-lte ADR 0003, #22).
+
+wg-quick brings up wg-m0..N (Table = off); this daemon keeps the rest, every second:
+- the hub's management IP on lo, MPTCP limits, a "subflow" endpoint per tunnel address and
+  "from 10.98.M.1 lookup 200+M", so every MPTCP subflow stays in its own tunnel;
+- per backpack N, the route 10.99.10.N/32 over the tunnels that carried bytes from it in the last
+  HUB_DEAD_AFTER seconds (the backpack pings the hub every second over every live tunnel), over
+  all tunnels when none did. Needed for new TCP connections and UDP; MPTCP doesn't care.
+State for humans: /run/cobol-mgmt-hub.
+"""
+import json, os, subprocess, time
+
+E = os.environ
+TUNNELS = int(E.get("HUB_TUNNELS", "4"))
+MGMT_IP = E.get("HUB_MGMT_IP", "10.99.0.1")
+BACKPACKS = [int(n) for n in E.get("HUB_BACKPACKS", "").split()]
+DEAD_AFTER = float(E.get("HUB_DEAD_AFTER", "4"))
+SUBFLOW_BASE = int(E.get("HUB_SUBFLOW_TABLE_BASE", "200"))
+RULE_PREF = int(E.get("HUB_RULE_PREF", "1100"))
+STATE = "/run/cobol-mgmt-hub"
+
+
+def ip(*args):
+    r = subprocess.run(["ip", *args], capture_output=True, text=True)
+    if r.returncode and "File exists" not in r.stderr:
+        print(f"ip {' '.join(args)}: {r.stderr.strip()}", flush=True)
+    return r
+
+
+def ipj(*args):
+    try:
+        return json.loads(subprocess.run(["ip", "-j", *args], capture_output=True, text=True).stdout or "[]")
+    except ValueError:
+        return []
+
+
+def dev(m):
+    return f"wg-m{m}"
+
+
+def exists(m):
+    return os.path.exists(f"/sys/class/net/{dev(m)}")
+
+
+def ensure_static():
+    if not any(a.get("local") == MGMT_IP for i in ipj("-4", "addr", "show", "dev", "lo") for a in i.get("addr_info", [])):
+        ip("addr", "add", f"{MGMT_IP}/32", "dev", "lo")
+    ip("mptcp", "limits", "set", "subflows", "8", "add_addr_accepted", "8")
+    prefs = {r.get("priority") for r in ipj("rule", "show")}
+    endpoints = {e.get("address") for e in ipj("mptcp", "endpoint", "show")}
+    for m in range(TUNNELS):
+        if not exists(m):
+            continue
+        if RULE_PREF + m not in prefs:
+            ip("rule", "add", "pref", str(RULE_PREF + m), "from", f"10.98.{m}.1", "lookup", str(SUBFLOW_BASE + m))
+        for net in ("10.99.10.0/24", "10.98.0.0/16"):
+            ip("route", "replace", net, "dev", dev(m), "table", str(SUBFLOW_BASE + m))
+        if f"10.98.{m}.1" not in endpoints:
+            ip("mptcp", "endpoint", "add", f"10.98.{m}.1", "dev", dev(m), "subflow")
+
+
+def peer_rx():
+    """{(backpack, slot): rx bytes} from `wg show <dev> dump`, peers matched by their tunnel IP."""
+    rx = {}
+    for m in range(TUNNELS):
+        if not exists(m):
+            continue
+        out = subprocess.run(["wg", "show", dev(m), "dump"], capture_output=True, text=True).stdout
+        for line in out.splitlines()[1:]:
+            f = line.split("\t")
+            if len(f) < 7:
+                continue
+            for n in BACKPACKS:
+                if f"10.98.{m}.{10 + n}/32" in f[3].split(","):
+                    rx[(n, m)] = int(f[5])
+    return rx
+
+
+def main():
+    last_rx, last_change, applied, logged = {}, {}, {}, {}
+    tick = 0
+    while True:
+        if tick % 10 == 0:
+            ensure_static()
+            applied.clear()            # re-assert the routes too
+        now = time.time()
+        for k, v in peer_rx().items():
+            if last_rx.get(k) != v:
+                last_rx[k], last_change[k] = v, now
+        lines = []
+        for n in BACKPACKS:
+            have = [m for m in range(TUNNELS) if exists(m)]
+            alive = [m for m in have if now - last_change.get((n, m), 0) < DEAD_AFTER]
+            use = alive or have
+            lines.append(f"backpack {n} 10.99.10.{n}: " + " ".join(
+                f"{dev(m)}={'up' if m in alive else 'down'}" for m in have))
+            if use and applied.get(n) != use:
+                hops = sum((["nexthop", "dev", dev(m)] for m in use), [])
+                ip("route", "replace", f"10.99.10.{n}/32", "src", MGMT_IP, *hops)
+                if logged.get(n) != use:
+                    print(f"10.99.10.{n} via {' '.join(dev(m) for m in use)}"
+                          + ("" if alive else " (no tunnel alive)"), flush=True)
+                applied[n] = logged[n] = use
+        try:
+            with open(STATE + ".tmp", "w") as f:
+                f.write("\n".join(lines) + "\n")
+            os.replace(STATE + ".tmp", STATE)
+        except OSError:
+            pass
+        tick += 1
+        time.sleep(1)
+
+
+if __name__ == "__main__":
+    main()
