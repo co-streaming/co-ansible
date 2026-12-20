@@ -107,6 +107,16 @@
     interface_out: "wg-m{{ item }}"
   loop: "{{ range(cobol_mgmt__tunnels) | list }}"
 
+- name: UFW allow the backpacks' remote write to Prometheus (over the tunnels only)
+  become: true
+  community.general.ufw:
+    rule: allow
+    interface: "wg-m{{ item }}"
+    direction: in
+    port: "9090"
+    proto: tcp
+  loop: "{{ range(cobol_mgmt__tunnels) | list }}"
+
 # --- routes over live tunnels, MPTCP endpoints
 - name: Routing daemon
   become: true
