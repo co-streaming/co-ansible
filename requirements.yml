@@ -2,7 +2,9 @@ roles:
   - name: caddy_ansible.caddy_ansible
   - name: geerlingguy.docker
 collections:
+  # >= 0.31.0: supports ansible-core 2.22 and has prometheus_storage_retention_percentage
   - name: prometheus.prometheus
+    version: ">=0.31.0"
   - name: grafana.grafana
   - name: community.docker
   - name: community.postgresql
