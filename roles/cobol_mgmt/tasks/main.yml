@@ -175,3 +175,8 @@
     state: absent
   when: not cobol_mgmt__sshd_mptcp
   notify: Restart sshd for MPTCP
+
+# Restart sshd now: a later failure in the play (another role) would skip the handler, and the next
+# run sees the drop-in unchanged, so sshd would keep running without MPTCP.
+- name: Apply the SSH daemon change now
+  ansible.builtin.meta: flush_handlers
