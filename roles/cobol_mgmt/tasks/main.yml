@@ -117,6 +117,17 @@
     proto: tcp
   loop: "{{ range(cobol_mgmt__tunnels) | list }}"
 
+# --- names: `ssh -J root@<hub> cobol@cobol01` resolves on the hub (mDNS doesn't cross the tunnels)
+- name: Backpack names on the hub
+  become: true
+  ansible.builtin.blockinfile:
+    path: /etc/hosts
+    marker: "# {mark} cobol_mgmt backpacks"
+    block: |
+      {% for b in cobol_mgmt__backpacks %}
+      10.99.10.{{ b.index }} {{ b.name }} {{ b.name }}.mgmt
+      {% endfor %}
+
 # --- routes over live tunnels, MPTCP endpoints
 - name: Routing daemon
   become: true
