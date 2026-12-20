@@ -1,5 +1,10 @@
 logLevel: info
 
+# A publisher may be silent this long before its session is closed. 60 s: a ČOBOL backpack keeps
+# its SRT session through a total uplink outage (tunnel, no coverage) of up to a minute, so vMix
+# doesn't have to reconnect (broadcast-over-lte #86).
+readTimeout: 60s
+
 writeQueueSize: 1024
 udpReadBufferSize: 4000000
 
