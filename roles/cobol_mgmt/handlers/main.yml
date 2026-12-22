@@ -23,3 +23,10 @@
     name: ssh.service
     state: restarted
     daemon_reload: true
+
+- name: Restart cobol-profiles
+  become: true
+  ansible.builtin.systemd:
+    name: cobol-profiles
+    state: restarted
+    daemon_reload: true
