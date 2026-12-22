@@ -1,5 +1,6 @@
 # Control-node toolchain for this Ansible project (the operator's laptop, not the VM).
-# Galaxy roles/collections stay in requirements.yml.
+# Collection versions come from the `ansible` package pinned in uv.lock; requirements.yml has only
+# what that package doesn't ship (prometheus.prometheus, two Galaxy roles).
 #
 #   uv sync                                   # create .venv from uv.lock
 #   uv run ansible-galaxy install -r requirements.yml
@@ -8,12 +9,12 @@
 name = "co-ansible"
 version = "0"
 description = "CSOS livestreaming relay deployment"
-# ansible-core 2.19 needs Python >= 3.11 on the controller.
-requires-python = ">=3.11"
+# ansible 15 (ansible-core 2.22) needs Python >= 3.13 on the controller.
+requires-python = ">=3.13"
 dependencies = [
-    # Full `ansible` package (core >= 2.19; uv.lock pins the exact one) — ships ansible.posix (synchronize) and
-    # community.general (ufw) that requirements.yml doesn't list.
-    "ansible>=12",
+    # Full `ansible` package (uv.lock pins the exact one): ansible-core 2.22 plus the collections we use
+    # (community.general for ufw, community.docker, community.postgresql, grafana.grafana, ansible.posix).
+    "ansible>=15,<16",
 ]
 
 [dependency-groups]

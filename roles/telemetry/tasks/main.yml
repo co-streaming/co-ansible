@@ -1,9 +1,28 @@
+# Absolute paths: inside the Galaxy role, relative ones would resolve against its own directories
+- name: Locate own Prometheus config template
+  set_fact:
+    _telemetry__prometheus_template: "{{ role_path }}/templates/prometheus.yml.j2"
+
+# Backpack alert rules were dropped before they were ever loaded; remove the copy a failed
+# deploy left behind.
+- name: Remove the backpack alert rules
+  become: true
+  file:
+    path: /etc/prometheus/rules/backpack.rules.yml
+    state: absent
+
 - name: Install Prometheus
   block:
     - include_role:
         name: prometheus.prometheus.prometheus
       vars:
-        prometheus_web_listen_address: "localhost:9090"
+        # all addresses: the backpacks remote-write over the management network (cobol_mgmt opens
+        # 9090 only on the wg-m* tunnels; ufw keeps it closed elsewhere, Caddy proxies the UI)
+        prometheus_web_listen_address: "0.0.0.0:9090"
+        prometheus_config_file: "{{ _telemetry__prometheus_template }}"
+        # backpacks push via remote write (vmagent), see defaults/main.yml
+        prometheus_config_flags_extra:
+          web.enable-remote-write-receiver: ""
         prometheus_web_external_url: "/prometheus"
         ansible_fqdn: "csos.josefkolar.cz"
         prometheus_scrape_configs:
@@ -127,6 +146,16 @@
   template:
     src: mediamtx-dashboard.json
     dest: /var/lib/grafana/dashboards/mediamtx.json
+    owner: grafana
+    group: grafana
+    mode: '0644'
+  become: true
+
+# copied as is: Grafana's ${...} and Prometheus {{ $labels }} must not go through Jinja
+- name: Deploy backpack dashboard
+  copy:
+    src: dashboards/backpack.json
+    dest: /var/lib/grafana/dashboards/backpack.json
     owner: grafana
     group: grafana
     mode: '0644'

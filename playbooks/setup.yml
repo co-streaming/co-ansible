@@ -14,6 +14,11 @@
       import_role:
         name: ../roles/stream_proxy
 
+    # management network for the ČOBOL backpacks (WireGuard + MPTCP, broadcast-over-lte ADR 0003)
+    - tags: [cobol_mgmt]
+      import_role:
+        name: ../roles/cobol_mgmt
+
     - tags: [web_proxy]
       import_role:
         name: ../roles/web_proxy

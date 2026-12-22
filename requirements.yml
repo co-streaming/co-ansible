@@ -1,8 +1,10 @@
+# Only what the `ansible` package (pyproject.toml / uv.lock) doesn't ship. Bundled collections
+# (grafana.grafana, community.docker, community.postgresql, community.general) come from there;
+# an older copy in ~/.ansible/collections would shadow them, so don't install them separately.
 roles:
   - name: caddy_ansible.caddy_ansible
   - name: geerlingguy.docker
 collections:
+  # not in the ansible package; >= 0.31.0 supports ansible-core 2.22
   - name: prometheus.prometheus
-  - name: grafana.grafana
-  - name: community.docker
-  - name: community.postgresql
+    version: ">=0.31.0,<0.32.0"

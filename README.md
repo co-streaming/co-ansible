@@ -14,6 +14,7 @@ Each stream has a **slot** — a unique identifier (mediamtx calls it a `path`).
 | `x/drone1` | `rtmp://HOST:1935/x/drone1?user=U&pass=P` | `srt://HOST:8890?streamid=read:x/drone1:U:P` | `https://HOST/hls/x/drone1/` |
 | `x/mobile1`–`x/mobile5` | `rtmp://HOST:1935/x/mobileN?user=U&pass=P` | `srt://HOST:8890?streamid=read:x/mobileN:U:P` | `https://HOST/hls/x/mobileN/` |
 | `x/insta1` | `rtmp://HOST:1935/x/insta1?user=U&pass=P` | `srt://HOST:8890?streamid=read:x/insta1:U:P` | `https://HOST/hls/x/insta1/` |
+| `x/backpack1` | SRTLA `HOST:8891`, `streamid=publish:x/backpack1:U:P` (ČO backpack, H.265) | `srt://HOST:8890?streamid=read:x/backpack1:U:P` | `https://HOST/hls/x/backpack1/` |
 
 `HOST` = `csos.josefkolar.cz` (prod) or `csos.orb.local` (local dev).
 
@@ -28,6 +29,14 @@ https://csos.josefkolar.cz/grafana/
 ```
 
 The mediamtx dashboard shows per-slot thumbnail previews (auto-refreshed via FFmpeg snapshots), bandwidth, protocol connections, and error frames.
+
+### Backpacks (remote write)
+
+The ČO backpacks ([broadcast-over-lte](https://github.com/co-streaming/broadcast-over-lte)) push their metrics with vmagent
+to `https://HOST/prometheus/api/v1/write` (basic auth, no SSO) and buffer on disk while offline.
+Prometheus runs with the remote-write receiver and accepts samples up to `telemetry__out_of_order_window` (1h) late.
+The write endpoint is only exposed once `telemetry__remote_write_users` (`{user: bcrypt hash}`, from
+`caddy hash-password`) is set in the vault. Dashboard: "ČO backpack".
 
 ### Stream debugging
 

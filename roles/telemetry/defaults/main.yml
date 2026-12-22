@@ -1,0 +1,9 @@
+# Backpacks (co-streaming/broadcast-over-lte, ADR 0004) push their metrics here with remote write
+# (vmagent with a disk buffer). After an outage the buffered samples arrive late: the TSDB accepts
+# them only within this window, so keep it at least as long as the outage the buffer should cover.
+telemetry__out_of_order_window: 1h
+
+# Basic-auth users allowed to remote-write via Caddy (https://DOMAIN/prometheus/api/v1/write):
+# {user: bcrypt hash}, e.g. from `caddy hash-password`. Keep it in the vault. Empty = no write
+# endpoint is exposed (the receiver still listens on localhost only).
+telemetry__remote_write_users: {}
