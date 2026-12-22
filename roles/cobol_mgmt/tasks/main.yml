@@ -1,0 +1,285 @@
+- name: Install WireGuard tools and mptcpize
+  become: true
+  ansible.builtin.apt:
+    name: [wireguard-tools, mptcpize]
+    state: present
+    install_recommends: false
+
+- name: MPTCP on, forwarding, loose reverse-path filter
+  become: true
+  ansible.builtin.copy:
+    src: 60-cobol-mgmt.conf
+    dest: /etc/sysctl.d/60-cobol-mgmt.conf
+    mode: "0644"
+  notify: Apply management sysctl
+
+# --- keys: generated on the hub, the private ones never leave it
+- name: Key directory
+  become: true
+  ansible.builtin.file:
+    path: /etc/wireguard
+    state: directory
+    mode: "0700"
+
+- name: Generate a key per interface
+  become: true
+  ansible.builtin.shell: umask 077 && wg genkey > /etc/wireguard/cobol-hub-{{ item }}.key
+  args:
+    creates: /etc/wireguard/cobol-hub-{{ item }}.key
+  loop: "{{ cobol_mgmt__ifaces }}"
+
+- name: Public keys
+  become: true
+  ansible.builtin.shell: wg pubkey < /etc/wireguard/cobol-hub-{{ item }}.key
+  loop: "{{ cobol_mgmt__ifaces }}"
+  register: cobol_mgmt__pub
+  changed_when: false
+
+- name: Public keys for the backpacks (mgmt__hub_pubkeys) and people's WireGuard apps
+  ansible.builtin.debug:
+    msg: |
+      mgmt__hub_pubkeys: {{ cobol_mgmt__pub.results[:cobol_mgmt__tunnels] | map(attribute='stdout') | list | to_json }}
+      wg-ops: {{ cobol_mgmt__pub.results[-1].stdout }} (endpoint {{ inventory_hostname }}:{{ cobol_mgmt__ops_port }})
+
+- name: Read the private keys
+  become: true
+  ansible.builtin.slurp:
+    src: /etc/wireguard/cobol-hub-{{ item }}.key
+  loop: "{{ cobol_mgmt__ifaces }}"
+  register: cobol_mgmt__priv
+  no_log: true
+
+# --- interfaces (wg-quick, Table = off)
+- name: Tunnel interfaces wg-m0..
+  become: true
+  ansible.builtin.template:
+    src: wg-m.conf.j2
+    dest: /etc/wireguard/wg-m{{ m }}.conf
+    mode: "0600"
+  vars:
+    cobol_mgmt__privkeys: "{{ cobol_mgmt__priv.results | map(attribute='content') | map('b64decode') | map('trim') | list }}"
+  loop: "{{ range(cobol_mgmt__tunnels) | list }}"
+  loop_control:
+    loop_var: m
+  no_log: true
+  notify: Reload management tunnels
+
+- name: People's interface wg-ops
+  become: true
+  ansible.builtin.template:
+    src: wg-ops.conf.j2
+    dest: /etc/wireguard/wg-ops.conf
+    mode: "0600"
+  vars:
+    cobol_mgmt__ops_privkey: "{{ (cobol_mgmt__priv.results[-1].content | b64decode) | trim }}"
+  no_log: true
+  notify: Reload management tunnels
+
+- name: Start the interfaces
+  become: true
+  ansible.builtin.systemd:
+    name: "wg-quick@{{ item }}"
+    enabled: true
+    state: started
+  loop: "{{ cobol_mgmt__ifaces }}"
+
+# --- firewall: WireGuard ports; people → backpacks only (backpacks can't open connections to people)
+- name: UFW allow the management tunnels
+  become: true
+  community.general.ufw:
+    rule: allow
+    port: "{{ cobol_mgmt__port_base }}:{{ cobol_mgmt__port_base + cobol_mgmt__tunnels - 1 }}"
+    proto: udp
+
+- name: UFW allow wg-ops
+  become: true
+  community.general.ufw:
+    rule: allow
+    port: "{{ cobol_mgmt__ops_port }}"
+    proto: udp
+
+- name: UFW route people to the backpacks
+  become: true
+  community.general.ufw:
+    rule: allow
+    route: true
+    interface_in: wg-ops
+    interface_out: "wg-m{{ item }}"
+  loop: "{{ range(cobol_mgmt__tunnels) | list }}"
+
+- name: UFW allow the backpacks' remote write to Prometheus (over the tunnels only)
+  become: true
+  community.general.ufw:
+    rule: allow
+    interface: "wg-m{{ item }}"
+    direction: in
+    port: "9090"
+    proto: tcp
+  loop: "{{ range(cobol_mgmt__tunnels) | list }}"
+
+# --- names: `ssh -J root@<hub> cobol@cobol01` resolves on the hub (mDNS doesn't cross the tunnels)
+- name: Backpack names on the hub
+  become: true
+  ansible.builtin.blockinfile:
+    path: /etc/hosts
+    marker: "# {mark} cobol_mgmt backpacks"
+    block: |
+      {% for b in cobol_mgmt__backpacks %}
+      10.99.10.{{ b.index }} {{ b.name }} {{ b.name }}.mgmt
+      {% endfor %}
+
+# --- routes over live tunnels, MPTCP endpoints
+- name: Routing daemon
+  become: true
+  ansible.builtin.copy:
+    src: cobol-mgmt-hub
+    dest: /usr/local/sbin/cobol-mgmt-hub
+    mode: "0755"
+  notify: Restart cobol-mgmt-hub
+
+- name: Routing daemon unit
+  become: true
+  ansible.builtin.template:
+    src: cobol-mgmt-hub.service.j2
+    dest: /etc/systemd/system/cobol-mgmt-hub.service
+    mode: "0644"
+  notify: Restart cobol-mgmt-hub
+
+- name: Run the routing daemon
+  become: true
+  ansible.builtin.systemd:
+    name: cobol-mgmt-hub
+    enabled: true
+    state: started
+    daemon_reload: true
+
+# --- hub profiles (broadcast-over-lte #134): one JSON per backpack, served on the management IP
+- name: Read the event's profile
+  ansible.builtin.set_fact:
+    cobol_mgmt__profile: >-
+      {{ (lookup('ansible.builtin.file', cobol_mgmt__profiles_dir ~ '/' ~ cobol_mgmt__event ~ '.yml') | from_yaml)
+         if cobol_mgmt__event else {} }}
+
+- name: Profile directory
+  become: true
+  ansible.builtin.file:
+    path: /srv/cobol-profiles
+    state: directory
+    mode: "0755"
+
+- name: Profile per backpack (`all` + its own section)
+  become: true
+  ansible.builtin.copy:
+    dest: "/srv/cobol-profiles/10.99.10.{{ item.index }}.json"
+    content: >-
+      {{ ((cobol_mgmt__profile.all | default({}))
+          | combine(cobol_mgmt__profile.backpacks[item.name] | default({}), recursive=true)
+          | combine({'name': cobol_mgmt__profile.name | default(cobol_mgmt__event)} if cobol_mgmt__event else {}))
+         | to_nice_json }}
+    mode: "0644"
+  loop: "{{ cobol_mgmt__backpacks }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Profile server unit
+  become: true
+  ansible.builtin.template:
+    src: cobol-profiles.service.j2
+    dest: /etc/systemd/system/cobol-profiles.service
+    mode: "0644"
+  notify: Restart cobol-profiles
+
+- name: Run the profile server
+  become: true
+  ansible.builtin.systemd:
+    name: cobol-profiles
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: UFW allow the backpacks (and people) to fetch their profile, over the tunnels only
+  become: true
+  community.general.ufw:
+    rule: allow
+    interface: "{{ item }}"
+    direction: in
+    port: "{{ cobol_mgmt__profile_port | string }}"
+    proto: tcp
+  loop: "{{ cobol_mgmt__ifaces }}"
+
+# --- cobol-ctl: the backpacks' status, settings, resets and restarts from the hub (#45, #134)
+- name: cobol-ctl
+  become: true
+  ansible.builtin.copy:
+    src: cobol-ctl
+    dest: /usr/local/bin/cobol-ctl
+    mode: "0755"
+
+- name: cobol-ctl configuration directory
+  become: true
+  ansible.builtin.file:
+    path: /etc/cobol-ctl
+    state: directory
+    mode: "0700"
+
+- name: cobol-ctl's backpacks and their control tokens (root only)
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/cobol-ctl/backpacks.json
+    content: |
+      {% set out = {} %}
+      {% for b in cobol_mgmt__backpacks %}
+      {% set _ = out.update({b.name: {'index': b.index, 'ip': '10.99.10.' ~ b.index, 'token': b.token | default('')}}) %}
+      {% endfor %}
+      {{ out | to_nice_json }}
+    mode: "0600"
+  no_log: true
+
+# --- sshd: outgoing connections (ProxyJump to a backpack) over MPTCP
+- name: Find the mptcpize library
+  ansible.builtin.shell: set -o pipefail && dpkg -L libmptcpwrap0 | grep -E 'libmptcpwrap\.so\.0$'
+  args:
+    executable: /bin/bash
+  register: cobol_mgmt__mptcpwrap
+  changed_when: false
+  when: cobol_mgmt__sshd_mptcp
+
+- name: The SSH daemon still starts with it (a broken sshd would lock us out)
+  become: true
+  ansible.builtin.command: /usr/sbin/sshd -t
+  environment:
+    LD_PRELOAD: "{{ cobol_mgmt__mptcpwrap.stdout }}"
+  changed_when: false
+  when: cobol_mgmt__sshd_mptcp
+
+- name: SSH service drop-in directory
+  become: true
+  ansible.builtin.file:
+    path: /etc/systemd/system/ssh.service.d
+    state: directory
+    mode: "0755"
+
+- name: The SSH daemon opens MPTCP sockets for ProxyJump
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/ssh.service.d/mptcp.conf
+    content: |
+      # Managed by Ansible (co-ansible cobol_mgmt): ProxyJump to the backpacks over MPTCP
+      [Service]
+      Environment=LD_PRELOAD={{ cobol_mgmt__mptcpwrap.stdout }}
+    mode: "0644"
+  when: cobol_mgmt__sshd_mptcp
+  notify: Restart sshd for MPTCP
+
+- name: SSH daemon without MPTCP
+  become: true
+  ansible.builtin.file:
+    path: /etc/systemd/system/ssh.service.d/mptcp.conf
+    state: absent
+  when: not cobol_mgmt__sshd_mptcp
+  notify: Restart sshd for MPTCP
+
+# Restart sshd now: a later failure in the play (another role) would skip the handler, and the next
+# run sees the drop-in unchanged, so sshd would keep running without MPTCP.
+- name: Apply the SSH daemon change now
+  ansible.builtin.meta: flush_handlers

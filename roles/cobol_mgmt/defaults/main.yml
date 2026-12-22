@@ -1,0 +1,51 @@
+# Management network hub for the ČOBOL backpacks (broadcast-over-lte ADR 0003/0004, #22, #42).
+# One WireGuard interface per tunnel slot (wg-m0..3), shared by all backpacks, plus wg-ops for
+# people's laptops and phones. MPTCP runs inside the tunnels, so SSH survives losing an uplink.
+# Diagram and lab: broadcast-over-lte scripts/lab/wg/README.md.
+cobol_mgmt__tunnels: 4
+cobol_mgmt__port_base: 51820          # wg-mM listens on base + M
+cobol_mgmt__ops_port: 51830
+cobol_mgmt__mgmt_ip: 10.99.0.1        # the hub inside the management network
+cobol_mgmt__mtu: 1380
+
+# Backpack N: management IP 10.99.10.N, tunnel IPs 10.98.M.(10+N). Public keys from the
+# backpack's mgmt role (printed on its first run), in tunnel order wg-m0..3. Not secret.
+# Optional `token`: the backpack's control token (its /etc/backpackd/token.env, printed by
+# broadcast-over-lte playbooks/backpackd-link.yml) for cobol-ctl on the hub; secret, so from the
+# vault, e.g. token: "{{ vault_cobol01_token }}". Without it cobol-ctl can only read.
+cobol_mgmt__backpacks:
+  - name: cobol01
+    index: 1
+    pubkeys:
+      - pOXnhEKkkPUPD6Q2IbsS29vG1rrxDuxF5hXKZln0ehQ=
+      - WJzWhB8Jq7/eNS/6PbQO0unOEqdDDdLsgG2cpGmRihQ=
+      - FacIbFkpBF79+vzFPfAUw7ejhZLAk1aWfLNLZc5eaUc=
+      - XGOsUPywQBZw+f8gyJ1NWnpeDn7Z5SNdNiGCH128XDM=
+
+# People on wg-ops (10.99.20.0/24): [{name, ip, pubkey}]. They reach the backpacks with
+# `ssh -J root@<hub> cobol@10.99.10.N` (the hub's sshd opens the MPTCP leg) or directly.
+cobol_mgmt__ops_peers: []
+
+# A tunnel is in the route to its backpack while bytes arrive on it (the backpack pings the hub
+# every second over every tunnel with an uplink): dead after this many seconds of silence.
+cobol_mgmt__dead_after: 4
+
+# sshd's outgoing connections (ProxyJump to a backpack) use MPTCP: LD_PRELOAD of mptcpize's
+# library in ssh.service. The listening socket stays as it is.
+cobol_mgmt__sshd_mptcp: true
+
+# derived: wg-m0..N-1 and wg-ops
+cobol_mgmt__ifaces: "{{ range(cobol_mgmt__tunnels) | map('string') | map('regex_replace', '^', 'wg-m') | list + ['wg-ops'] }}"
+
+# Hub profile per event (broadcast-over-lte #134, ADR 0007): what the backpacks run during an event,
+# above Ansible and below the operator's overrides on the backpack. One YAML file per event in
+# inventory/cobol-profiles/<event>.yml (see example.yml there):
+#   all:        settings for every backpack
+#   backpacks:  per backpack name, merged over `all`
+# Keys: name, env (STREAMD_* from backpackd's allowlist), live per stream (enabled, muted,
+# bitrate_cap_bps), hotspot. The hub serves each backpack its own JSON on the management network
+# only: http://10.99.0.1:8099/10.99.10.N.json. Empty = no event: every backpack gets an empty
+# profile and runs on Ansible's settings.
+cobol_mgmt__event: ""
+cobol_mgmt__profiles_dir: "{{ inventory_dir }}/cobol-profiles"
+cobol_mgmt__profile_port: 8099

@@ -1,5 +1,10 @@
 logLevel: info
 
+# A publisher may be silent this long before its session is closed. 60 s: a ČOBOL backpack keeps
+# its SRT session through a total uplink outage (tunnel, no coverage) of up to a minute, so vMix
+# doesn't have to reconnect (broadcast-over-lte #86).
+readTimeout: 60s
+
 writeQueueSize: 1024
 udpReadBufferSize: 4000000
 
@@ -44,33 +49,38 @@ metrics: yes
 metricsAddress: localhost:9998
 
 
+{# SRT encryption per path (broadcast-over-lte #45): publishers to a path listed in
+   stream_proxy__srt_publish_passphrases must use that passphrase (AES); others stay as they are #}
+{% macro path(name) -%}
+{{ name }}: {% if name in stream_proxy__srt_publish_passphrases %}{srtPublishPassphrase: "{{ stream_proxy__srt_publish_passphrases[name] }}"}{% else %}{}{% endif %}
+{%- endmacro %}
 paths:
 
-  macos: {}
-  x/macos: {}
+  {{ path('macos') }}
+  {{ path('x/macos') }}
 
-  slot1: {}
-  x/slot1: {}
-  slot2: {}
-  x/slot2: {}
-  slot3: {}
-  x/slot3: {}
-  slot4: {}
-  x/slot4: {}
-  slot5: {}
-  x/slot5: {}
-  slot6: {}
-  x/slot6: {}
-  slot7: {}
-  x/slot7: {}
-  slot8: {}
-  x/slot8: {}
+  {{ path('slot1') }}
+  {{ path('x/slot1') }}
+  {{ path('slot2') }}
+  {{ path('x/slot2') }}
+  {{ path('slot3') }}
+  {{ path('x/slot3') }}
+  {{ path('slot4') }}
+  {{ path('x/slot4') }}
+  {{ path('slot5') }}
+  {{ path('x/slot5') }}
+  {{ path('slot6') }}
+  {{ path('x/slot6') }}
+  {{ path('slot7') }}
+  {{ path('x/slot7') }}
+  {{ path('slot8') }}
+  {{ path('x/slot8') }}
 
-  demo: {}
-  x/demo: {}
+  {{ path('demo') }}
+  {{ path('x/demo') }}
   # ČO backpack (co-streaming/broadcast-over-lte): H.265 over SRTLA (:8891), streamid publish:x/backpack1:U:P
-  backpack1: {}
-  x/backpack1: {}
+  {{ path('backpack1') }}
+  {{ path('x/backpack1') }}
 
   # restreaming to arbitrary RTMP/SRT URLs (list loaded from /etc/mediamtx/restream.targets)
   restream:

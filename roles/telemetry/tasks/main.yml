@@ -16,7 +16,9 @@
     - include_role:
         name: prometheus.prometheus.prometheus
       vars:
-        prometheus_web_listen_address: "localhost:9090"
+        # all addresses: the backpacks remote-write over the management network (cobol_mgmt opens
+        # 9090 only on the wg-m* tunnels; ufw keeps it closed elsewhere, Caddy proxies the UI)
+        prometheus_web_listen_address: "0.0.0.0:9090"
         prometheus_config_file: "{{ _telemetry__prometheus_template }}"
         # backpacks push via remote write (vmagent), see defaults/main.yml
         prometheus_config_flags_extra:

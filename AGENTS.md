@@ -22,6 +22,8 @@ co-ansible/
 │   ├── web_proxy/            # Caddy (via caddy_ansible) + Caddyfile + UFW
 │   │                         # Templates ALSO carry the csc.HOST + gfx.csc.HOST sites
 │   ├── telemetry/            # Prometheus + Grafana + Node Exporter (Galaxy collections)
+│   ├── cobol_mgmt/           # Management network hub for the ČOBOL backpacks: WireGuard wg-m0..3 + wg-ops,
+│   │                         # MPTCP inside, cobol-mgmt-hub routing daemon, UFW (broadcast-over-lte ADR 0003)
 │   ├── csc/                  # co-stream-control stack (FastAPI + admin/gfx SPAs
 │   │                         # + PostgreSQL 16 + optional DMR 5G tile stack)
 │   ├── gfx/                  # LEGACY: orienteering-tv-graphics gfx.
@@ -48,6 +50,7 @@ co-ansible/
 | Where admin/gfx get built | `roles/csc/defaults/main.yml` → `csc__build_remote` | Control node by default; `--tags csc,remote_build` flips it |
 | DMR 5G tile stack on/off | `roles/csc/defaults/main.yml` → `csc__dmr5g_enabled` | Adds `otd` + `dmr5g-mirror` services |
 | Enable legacy gfx role | `playbooks/setup.yml` — uncomment the `gfx` import | Superseded by csc's own gfx SPA |
+| Add a ČOBOL backpack / a person's WireGuard device | `roles/cobol_mgmt/defaults/main.yml` → `cobol_mgmt__backpacks` / `cobol_mgmt__ops_peers` | Public keys only; the hub prints its own for the backpacks (`mgmt__hub_pubkeys`) |
 | Enable Tally Arbiter | `playbooks/setup.yml` — uncomment the `ta` role import | Currently off |
 
 ## CONVENTIONS
