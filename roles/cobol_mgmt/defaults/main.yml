@@ -33,3 +33,16 @@ cobol_mgmt__sshd_mptcp: true
 
 # derived: wg-m0..N-1 and wg-ops
 cobol_mgmt__ifaces: "{{ range(cobol_mgmt__tunnels) | map('string') | map('regex_replace', '^', 'wg-m') | list + ['wg-ops'] }}"
+
+# Hub profile per event (broadcast-over-lte #134, ADR 0007): what the backpacks run during an event,
+# above Ansible and below the operator's overrides on the backpack. One YAML file per event in
+# inventory/cobol-profiles/<event>.yml (see example.yml there):
+#   all:        settings for every backpack
+#   backpacks:  per backpack name, merged over `all`
+# Keys: name, env (STREAMD_* from backpackd's allowlist), live per stream (enabled, muted,
+# bitrate_cap_bps), hotspot. The hub serves each backpack its own JSON on the management network
+# only: http://10.99.0.1:8099/10.99.10.N.json. Empty = no event: every backpack gets an empty
+# profile and runs on Ansible's settings.
+cobol_mgmt__event: ""
+cobol_mgmt__profiles_dir: "{{ inventory_dir }}/cobol-profiles"
+cobol_mgmt__profile_port: 8099
