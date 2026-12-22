@@ -1,0 +1,19 @@
+# Managed by Ansible (co-ansible cobol_mgmt): hub profiles for the backpacks (broadcast-over-lte #134)
+[Unit]
+Description=ČOBOL hub profiles on the management network ({{ cobol_mgmt__mgmt_ip }}:{{ cobol_mgmt__profile_port }})
+# the management IP is put on lo by cobol-mgmt-hub
+After=cobol-mgmt-hub.service
+Wants=cobol-mgmt-hub.service
+
+[Service]
+ExecStart=/usr/bin/python3 -m http.server {{ cobol_mgmt__profile_port }} --bind {{ cobol_mgmt__mgmt_ip }} --directory /srv/cobol-profiles
+Restart=always
+RestartSec=5
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

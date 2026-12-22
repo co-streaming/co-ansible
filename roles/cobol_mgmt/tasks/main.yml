@@ -153,6 +153,88 @@
     state: started
     daemon_reload: true
 
+# --- hub profiles (broadcast-over-lte #134): one JSON per backpack, served on the management IP
+- name: Read the event's profile
+  ansible.builtin.set_fact:
+    cobol_mgmt__profile: >-
+      {{ (lookup('ansible.builtin.file', cobol_mgmt__profiles_dir ~ '/' ~ cobol_mgmt__event ~ '.yml') | from_yaml)
+         if cobol_mgmt__event else {} }}
+
+- name: Profile directory
+  become: true
+  ansible.builtin.file:
+    path: /srv/cobol-profiles
+    state: directory
+    mode: "0755"
+
+- name: Profile per backpack (`all` + its own section)
+  become: true
+  ansible.builtin.copy:
+    dest: "/srv/cobol-profiles/10.99.10.{{ item.index }}.json"
+    content: >-
+      {{ ((cobol_mgmt__profile.all | default({}))
+          | combine(cobol_mgmt__profile.backpacks[item.name] | default({}), recursive=true)
+          | combine({'name': cobol_mgmt__profile.name | default(cobol_mgmt__event)} if cobol_mgmt__event else {}))
+         | to_nice_json }}
+    mode: "0644"
+  loop: "{{ cobol_mgmt__backpacks }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Profile server unit
+  become: true
+  ansible.builtin.template:
+    src: cobol-profiles.service.j2
+    dest: /etc/systemd/system/cobol-profiles.service
+    mode: "0644"
+  notify: Restart cobol-profiles
+
+- name: Run the profile server
+  become: true
+  ansible.builtin.systemd:
+    name: cobol-profiles
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: UFW allow the backpacks (and people) to fetch their profile, over the tunnels only
+  become: true
+  community.general.ufw:
+    rule: allow
+    interface: "{{ item }}"
+    direction: in
+    port: "{{ cobol_mgmt__profile_port | string }}"
+    proto: tcp
+  loop: "{{ cobol_mgmt__ifaces }}"
+
+# --- cobol-ctl: the backpacks' status, settings, resets and restarts from the hub (#45, #134)
+- name: cobol-ctl
+  become: true
+  ansible.builtin.copy:
+    src: cobol-ctl
+    dest: /usr/local/bin/cobol-ctl
+    mode: "0755"
+
+- name: cobol-ctl configuration directory
+  become: true
+  ansible.builtin.file:
+    path: /etc/cobol-ctl
+    state: directory
+    mode: "0700"
+
+- name: cobol-ctl's backpacks and their control tokens (root only)
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/cobol-ctl/backpacks.json
+    content: |
+      {% set out = {} %}
+      {% for b in cobol_mgmt__backpacks %}
+      {% set _ = out.update({b.name: {'index': b.index, 'ip': '10.99.10.' ~ b.index, 'token': b.token | default('')}}) %}
+      {% endfor %}
+      {{ out | to_nice_json }}
+    mode: "0600"
+  no_log: true
+
 # --- sshd: outgoing connections (ProxyJump to a backpack) over MPTCP
 - name: Find the mptcpize library
   ansible.builtin.shell: set -o pipefail && dpkg -L libmptcpwrap0 | grep -E 'libmptcpwrap\.so\.0$'
