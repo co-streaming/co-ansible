@@ -207,6 +207,34 @@
     proto: tcp
   loop: "{{ cobol_mgmt__ifaces }}"
 
+# --- cobol-ctl: the backpacks' status, settings, resets and restarts from the hub (#45, #134)
+- name: cobol-ctl
+  become: true
+  ansible.builtin.copy:
+    src: cobol-ctl
+    dest: /usr/local/bin/cobol-ctl
+    mode: "0755"
+
+- name: cobol-ctl configuration directory
+  become: true
+  ansible.builtin.file:
+    path: /etc/cobol-ctl
+    state: directory
+    mode: "0700"
+
+- name: cobol-ctl's backpacks and their control tokens (root only)
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/cobol-ctl/backpacks.json
+    content: |
+      {% set out = {} %}
+      {% for b in cobol_mgmt__backpacks %}
+      {% set _ = out.update({b.name: {'index': b.index, 'ip': '10.99.10.' ~ b.index, 'token': b.token | default('')}}) %}
+      {% endfor %}
+      {{ out | to_nice_json }}
+    mode: "0600"
+  no_log: true
+
 # --- sshd: outgoing connections (ProxyJump to a backpack) over MPTCP
 - name: Find the mptcpize library
   ansible.builtin.shell: set -o pipefail && dpkg -L libmptcpwrap0 | grep -E 'libmptcpwrap\.so\.0$'
