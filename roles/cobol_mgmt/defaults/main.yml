@@ -10,6 +10,9 @@ cobol_mgmt__mtu: 1380
 
 # Backpack N: management IP 10.99.10.N, tunnel IPs 10.98.M.(10+N). Public keys from the
 # backpack's mgmt role (printed on its first run), in tunnel order wg-m0..3. Not secret.
+# Optional `token`: the backpack's control token (its /etc/backpackd/token.env, printed by
+# broadcast-over-lte playbooks/backpackd-link.yml) for cobol-ctl on the hub; secret, so from the
+# vault, e.g. token: "{{ vault_cobol01_token }}". Without it cobol-ctl can only read.
 cobol_mgmt__backpacks:
   - name: cobol01
     index: 1
