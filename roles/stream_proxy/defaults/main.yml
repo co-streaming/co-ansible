@@ -1,9 +1,11 @@
 # Path to local mediamtx source checkout (fork with SRTLA support)
 stream_proxy__mediamtx_repo: "https://github.com/thejoeejoee/mediamtx.git"
-stream_proxy__mediamtx_commit: "e3e1403995589b18546f28a0b12174c459ed1a72"  # fix/srtla-keep-group + gosrt timestamp-wrap fix (broadcast-over-lte#123): feat/srt-lossmaxttl (srtla + srtLossMaxTTL + read deadline fix) + SRTLA group outlives its links
+stream_proxy__mediamtx_commit: "c152f410fb461424cf0d3a0d6b91339f4093202b"  # fix/srtla-keep-group: feat/srt-lossmaxttl (srtla + srtLossMaxTTL + read deadline fix) + SRTLA group outlives its links + gosrt timestamp-wrap fix (broadcast-over-lte#123) + gap reported before its deadline (broadcast-over-lte#98)
 # SRT packet reorder tolerance in packets (srtLossMaxTTL): bonded senders (SRTLA) deliver packets out of
 # order, and without a tolerance every reordered packet is NAKed and retransmitted (40 % of the packets
-# in the broadcast-over-lte lab). 50 ≈ 130–170 ms at 3–4 Mbit/s. 0 = off.
+# in the broadcast-over-lte lab). 50 ≈ 130–170 ms at 3–4 Mbit/s. 0 = off. At a low packet rate the 50
+# packets would take longer than the latency, so a gap is also reported once only RTT + 20 ms is left
+# until it is due (broadcast-over-lte#98).
 stream_proxy__srt_lossmaxttl: 50
 
 # SRT encryption (AES) per path (co-streaming/broadcast-over-lte#45): a backpack's slots and its
