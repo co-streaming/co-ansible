@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+"""Hub side of the ČOBOL management network (broadcast-over-lte ADR 0003, #22).
+
+wg-quick brings up wg-m0..N (Table = off); this daemon keeps the rest, re-asserted when a tunnel
+is (re)created and once a minute:
+- the hub's management IP on lo, MPTCP limits, a "subflow" endpoint per tunnel address and
+  "from 10.98.M.1 lookup 200+M", so every MPTCP subflow stays in its own tunnel;
+Every second, per backpack N: the route 10.99.10.N/32 over the tunnels that carried bytes from it
+in the last HUB_DEAD_AFTER seconds (the backpack pings the hub every second over every live
+tunnel), over all tunnels when none did. Needed for new TCP connections and UDP; MPTCP doesn't care.
+State for humans: /run/cobol-mgmt-hub.
+"""
+import json, os, socket, struct, subprocess, time
+
+E = os.environ
+TUNNELS = int(E.get("HUB_TUNNELS", "4"))
+MGMT_IP = E.get("HUB_MGMT_IP", "10.99.0.1")
+BACKPACKS = [int(n) for n in E.get("HUB_BACKPACKS", "").split()]
+DEAD_AFTER = float(E.get("HUB_DEAD_AFTER", "4"))
+SUBFLOW_BASE = int(E.get("HUB_SUBFLOW_TABLE_BASE", "200"))
+RULE_PREF = int(E.get("HUB_RULE_PREF", "1100"))
+STATE = "/run/cobol-mgmt-hub"
+
+
+def ip(*args):
+    r = subprocess.run(["ip", *args], capture_output=True, text=True)
+    if r.returncode and "File exists" not in r.stderr:
+        print(f"ip {' '.join(args)}: {r.stderr.strip()}", flush=True)
+    return r
+
+
+def ipj(*args):
+    try:
+        return json.loads(subprocess.run(["ip", "-j", *args], capture_output=True, text=True).stdout or "[]")
+    except ValueError:
+        return []
+
+
+def dev(m):
+    return f"wg-m{m}"
+
+
+def exists(m):
+    return os.path.exists(f"/sys/class/net/{dev(m)}")
+
+
+def ifindex_of(m):
+    try:
+        with open(f"/sys/class/net/{dev(m)}/ifindex") as f:
+            return int(f.read())
+    except (OSError, ValueError):
+        return None
+
+
+def ensure_static():
+    if not any(a.get("local") == MGMT_IP for i in ipj("-4", "addr", "show", "dev", "lo") for a in i.get("addr_info", [])):
+        ip("addr", "add", f"{MGMT_IP}/32", "dev", "lo")
+    ip("mptcp", "limits", "set", "subflows", "8", "add_addr_accepted", "8")
+    prefs = {r.get("priority") for r in ipj("rule", "show")}
+    endpoints = {e.get("address") for e in ipj("mptcp", "endpoint", "show")}
+    for m in range(TUNNELS):
+        if not exists(m):
+            continue
+        if RULE_PREF + m not in prefs:
+            ip("rule", "add", "pref", str(RULE_PREF + m), "from", f"10.98.{m}.1", "lookup", str(SUBFLOW_BASE + m))
+        for net in ("10.99.10.0/24", "10.98.0.0/16"):
+            ip("route", "replace", net, "dev", dev(m), "table", str(SUBFLOW_BASE + m))
+        if f"10.98.{m}.1" not in endpoints:
+            ip("mptcp", "endpoint", "add", f"10.98.{m}.1", "dev", dev(m), "subflow")
+
+
+# WireGuard's generic netlink (include/uapi/linux/wireguard.h), read in-process: a `wg show`
+# per tunnel every second cost ~1.8 % of a core on csos, almost all of it process start-up (#124).
+NLM_F_REQUEST, NLM_F_ACK, NLM_F_DUMP = 0x1, 0x4, 0x300
+NLMSG_ERROR, NLMSG_DONE, GENL_ID_CTRL = 2, 3, 0x10
+CTRL_CMD_GETFAMILY, CTRL_ATTR_FAMILY_ID, CTRL_ATTR_FAMILY_NAME = 3, 1, 2
+WG_CMD_GET_DEVICE, WGDEVICE_A_IFNAME, WGDEVICE_A_PEERS = 0, 2, 8
+WGPEER_A_RX_BYTES, WGPEER_A_ALLOWEDIPS = 7, 9
+WGALLOWEDIP_A_FAMILY, WGALLOWEDIP_A_IPADDR, WGALLOWEDIP_A_CIDR_MASK = 1, 2, 3
+
+
+def nla(kind, data):
+    n = 4 + len(data)
+    return struct.pack("HH", n, kind) + data + b"\0" * (-n % 4)
+
+
+def nlas(buf):
+    """{type: [payload, ...]} of a run of netlink attributes."""
+    out, i = {}, 0
+    while i + 4 <= len(buf):
+        n, kind = struct.unpack_from("HH", buf, i)
+        if n < 4:
+            break
+        out.setdefault(kind & 0x3FFF, []).append(buf[i + 4:i + n])
+        i += (n + 3) & ~3
+    return out
+
+
+class Genl:
+    def __init__(self):
+        self.s = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 16)  # NETLINK_GENERIC
+        self.s.settimeout(2)
+        self.s.bind((0, 0))
+        self.seq = 0
+        self.family = None
+
+    def request(self, family, cmd, flags, attrs):
+        """The payloads (after the genl header) of every reply message, until DONE / the ACK."""
+        self.seq += 1
+        body = struct.pack("BBH", cmd, 1, 0) + attrs
+        self.s.send(struct.pack("IHHII", 16 + len(body), family, NLM_F_REQUEST | NLM_F_ACK | flags, self.seq, 0) + body)
+        replies = []
+        while True:
+            data, i = self.s.recv(1 << 16), 0
+            while i + 16 <= len(data):
+                n, kind, _, seq, _ = struct.unpack_from("IHHII", data, i)
+                msg = data[i + 16:i + n]
+                i += (n + 3) & ~3
+                if seq != self.seq:
+                    continue
+                if kind == NLMSG_DONE:
+                    return replies
+                if kind == NLMSG_ERROR:
+                    err = struct.unpack_from("i", msg)[0]
+                    if err:
+                        raise OSError(-err, os.strerror(-err))
+                    return replies  # the ACK
+                replies.append(msg[4:])
+
+    def wg_peers(self, ifname):
+        """[(allowed ips as "a.b.c.d/n" strings, rx bytes)] of one WireGuard interface."""
+        if self.family is None:
+            (reply,) = self.request(GENL_ID_CTRL, CTRL_CMD_GETFAMILY, 0, nla(CTRL_ATTR_FAMILY_NAME, b"wireguard\0"))
+            self.family = struct.unpack("H", nlas(reply)[CTRL_ATTR_FAMILY_ID][0][:2])[0]
+        peers = []
+        # a big device comes in several messages, each with a part of the peer list
+        for reply in self.request(self.family, WG_CMD_GET_DEVICE, NLM_F_DUMP, nla(WGDEVICE_A_IFNAME, ifname.encode() + b"\0")):
+            for plist in nlas(reply).get(WGDEVICE_A_PEERS, []):
+                for peer in (p for ps in nlas(plist).values() for p in ps):
+                    a = nlas(peer)
+                    rx = struct.unpack("Q", a[WGPEER_A_RX_BYTES][0][:8])[0] if WGPEER_A_RX_BYTES in a else 0
+                    ips = []
+                    for alist in a.get(WGPEER_A_ALLOWEDIPS, []):
+                        for aip in (x for xs in nlas(alist).values() for x in xs):
+                            b = nlas(aip)
+                            if struct.unpack("H", b[WGALLOWEDIP_A_FAMILY][0][:2])[0] == socket.AF_INET:
+                                ips.append(f"{socket.inet_ntoa(b[WGALLOWEDIP_A_IPADDR][0][:4])}/{b[WGALLOWEDIP_A_CIDR_MASK][0][0]}")
+                    peers.append((ips, rx))
+        return peers
+
+
+def wg_dump(ifname):
+    """Fallback without netlink: the same from `wg show <dev> dump`."""
+    out = subprocess.run(["wg", "show", ifname, "dump"], capture_output=True, text=True).stdout
+    return [(f[3].split(","), int(f[5])) for f in (line.split("\t") for line in out.splitlines()[1:]) if len(f) >= 7]
+
+
+GENL = None
+FALLBACK_LOGGED = False
+
+
+def peer_rx():
+    """{(backpack, slot): rx bytes}, peers matched by their tunnel IP."""
+    global GENL, FALLBACK_LOGGED
+    rx = {}
+    for m in range(TUNNELS):
+        if not exists(m):
+            continue
+        try:
+            GENL = GENL or Genl()
+            peers = GENL.wg_peers(dev(m))
+        except OSError as e:
+            if not FALLBACK_LOGGED:
+                print(f"netlink {dev(m)}: {e}; falling back to wg show", flush=True)
+                FALLBACK_LOGGED = True
+            GENL = None
+            peers = wg_dump(dev(m))
+        for ips, b in peers:
+            for n in BACKPACKS:
+                if f"10.98.{m}.{10 + n}/32" in ips:
+                    rx[(n, m)] = b
+    return rx
+
+
+def main():
+    last_rx, last_change, applied, logged = {}, {}, {}, {}
+    tick = 0
+    ifindex = None
+    while True:
+        # Re-assert at once when a tunnel was (re)created (wg-quick restart: its rules, routes and
+        # MPTCP endpoint are gone), otherwise once a minute. Every 10 s, it was ~12 `ip` processes
+        # per 10 s, most of the daemon's remaining CPU (#124).
+        now_ifindex = [ifindex_of(m) for m in range(TUNNELS)]
+        if now_ifindex != ifindex or tick % 60 == 0:
+            ensure_static()
+            applied.clear()            # re-assert the routes too
+            ifindex = now_ifindex
+        now = time.time()
+        for k, v in peer_rx().items():
+            # only a growing counter is traffic: a recreated tunnel starts its peer at 0 again, and
+            # counting that as "bytes from the backpack" routed it over a dead tunnel for
+            # HUB_DEAD_AFTER seconds (seen on csos, 2026-12-22)
+            if k in last_rx and v > last_rx[k]:
+                last_change[k] = now
+            last_rx[k] = v
+        lines = []
+        for n in BACKPACKS:
+            have = [m for m in range(TUNNELS) if exists(m)]
+            alive = [m for m in have if now - last_change.get((n, m), 0) < DEAD_AFTER]
+            use = alive or have
+            lines.append(f"backpack {n} 10.99.10.{n}: " + " ".join(
+                f"{dev(m)}={'up' if m in alive else 'down'}" for m in have))
+            if use and applied.get(n) != use:
+                hops = sum((["nexthop", "dev", dev(m)] for m in use), [])
+                ip("route", "replace", f"10.99.10.{n}/32", "src", MGMT_IP, *hops)
+                if logged.get(n) != use:
+                    print(f"10.99.10.{n} via {' '.join(dev(m) for m in use)}"
+                          + ("" if alive else " (no tunnel alive)"), flush=True)
+                applied[n] = logged[n] = use
+        try:
+            with open(STATE + ".tmp", "w") as f:
+                f.write("\n".join(lines) + "\n")
+            os.replace(STATE + ".tmp", STATE)
+        except OSError:
+            pass
+        tick += 1
+        time.sleep(1)
+
+
+if __name__ == "__main__":
+    main()

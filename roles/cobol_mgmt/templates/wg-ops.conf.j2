@@ -1,0 +1,13 @@
+# Managed by Ansible (co-ansible cobol_mgmt). People's laptops and phones.
+[Interface]
+PrivateKey = {{ cobol_mgmt__ops_privkey }}
+Address = 10.99.20.1/24
+ListenPort = {{ cobol_mgmt__ops_port }}
+MTU = {{ cobol_mgmt__mtu }}
+{% for p in cobol_mgmt__ops_peers %}
+
+[Peer]
+# {{ p.name }}
+PublicKey = {{ p.pubkey }}
+AllowedIPs = {{ p.ip }}/32
+{% endfor %}
