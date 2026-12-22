@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""cobol-ctl: the backpacks from the hub (broadcast-over-lte #45, #134), over the management network.
+
+  cobol-ctl list                              every backpack: reachable, state, event
+  cobol-ctl status   <bp>                     state, input, bitrate, links, temperature
+  cobol-ctl settings <bp>                     the operator's settings with their source
+  cobol-ctl layers   <bp>                     hub profile, overrides, effective (admin)
+  cobol-ctl set      <bp> <key> <value>       an override: delay low|balanced|safe, resolution 1080p|720p,
+                                              input.hdmi on|off, mute.cam2 on|off, bitrate.hdmi low|medium|high,
+                                              hotspot on|off, or any allowlisted STREAMD_* variable (admin)
+  cobol-ctl reset    <bp> [key]               clear one override, or all of them
+  cobol-ctl stream   <bp> start|stop|restart
+  cobol-ctl service  <bp> <unit> start|stop|restart
+  cobol-ctl reboot   <bp>
+  cobol-ctl log      <bp>                     the stream's recent journal
+
+<bp> is a name (cobol01), an index (1) or a management IP. Backpacks and their tokens:
+/etc/cobol-ctl/backpacks.json (root only, from co-ansible). Changes need the backpack's token;
+backpackd takes admin requests only from the management network.
+"""
+import json
+import sys
+import urllib.error
+import urllib.request
+
+CONF = "/etc/cobol-ctl/backpacks.json"
+YES = {"on", "true", "yes", "1"}
+NO = {"off", "false", "no", "0"}
+
+
+def die(msg, code=1):
+    print(f"cobol-ctl: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def backpacks():
+    try:
+        with open(CONF) as f:
+            return json.load(f)
+    except OSError as e:
+        die(f"{CONF}: {e.strerror} (root? deployed by co-ansible cobol_mgmt)")
+
+
+def pick(arg):
+    bps = backpacks()
+    for name, b in bps.items():
+        if arg in (name, str(b.get("index")), b.get("ip")):
+            return name, b
+    die(f"no backpack {arg!r} (known: {', '.join(bps) or 'none'})")
+
+
+def call(b, method, path, body=None, timeout=10):
+    req = urllib.request.Request(f"http://{b['ip']}{path}", method=method)
+    if b.get("token"):
+        req.add_header("Authorization", f"Bearer {b['token']}")
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, data=data, timeout=timeout) as r:
+            return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+    except (urllib.error.URLError, OSError) as e:
+        die(f"{b['ip']}: {getattr(e, 'reason', e)}")
+
+
+def ok(status, text):
+    print(text.strip())
+    if status >= 400:
+        sys.exit(1)
+
+
+def value_of(key, v):
+    kind = key.split(".")[0]
+    if kind in ("input", "mute", "hotspot"):
+        if v.lower() in YES:
+            return True
+        if v.lower() in NO:
+            return False
+        die(f"{key}: on or off")
+    return v
+
+
+def cmd_list():
+    for name, b in backpacks().items():
+        try:
+            req = urllib.request.Request(f"http://{b['ip']}/api/status")
+            with urllib.request.urlopen(req, timeout=3) as r:
+                s = json.load(r)
+            st = s.get("state", "?")
+        except Exception as e:  # noqa: BLE001 (any failure = unreachable)
+            st = f"unreachable ({getattr(e, 'reason', e)})"
+        print(f"{name:10} {b['ip']:14} {st}")
+
+
+def cmd_status(b):
+    _, t = call(b, "GET", "/api/status")
+    s = json.loads(t)
+    links = [l for l in s.get("links", []) if l.get("up")]
+    print(f"state     {s.get('state')}  ({s.get('service')})")
+    print(f"input     {s.get('input') or '-'}")
+    print(f"bitrate   {(s.get('bitrate_bps') or 0) / 1e6:.1f} Mbps, {int(s.get('output_height') or 0) or '-'}p, "
+          f"rtt {round(s.get('srt_rtt_ms') or 0)} ms")
+    print(f"links     {len(links)} up: " + ", ".join(f"{l.get('iface')} {l.get('rtt_ms', '-')} ms" for l in links))
+    print(f"temp      {round(s.get('temp_c') or 0)} °C")
+    if s.get("live"):
+        print("live      " + json.dumps(s["live"]))
+
+
+def cmd_settings(b):
+    _, t = call(b, "GET", "/api/settings")
+    v = json.loads(t)
+    h = v.get("hub") or {}
+    print(f"event: {v.get('event') or 'none'}" + (f"  (hub: {h['error']})" if h.get("error") else ""))
+    if v.get("restart_pending"):
+        print("the event profile changed delay/picture: applies at the next stream restart")
+    for i in v.get("items", []):
+        print(f"  {i['key']:16} {str(i['value']):10} {i['source']}")
+
+
+def main(a):
+    if not a or a[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return
+    c = a[0]
+    if c == "list":
+        return cmd_list()
+    if len(a) < 2:
+        die(f"{c}: which backpack?", 2)
+    name, b = pick(a[1])
+    rest = a[2:]
+    if c == "status":
+        return cmd_status(b)
+    if c == "settings":
+        return cmd_settings(b)
+    if c == "layers":
+        return ok(*call(b, "GET", "/api/admin/layers"))
+    if c == "log":
+        return ok(*call(b, "GET", "/api/log"))
+    if c == "set" and len(rest) == 2:
+        key, v = rest
+        if key.startswith("STREAMD_"):
+            return ok(*call(b, "POST", "/api/admin/env", {"key": key, "value": v}, timeout=30))
+        return ok(*call(b, "POST", "/api/settings", {"key": key, "value": value_of(key, v)}, timeout=30))
+    if c == "reset":
+        if not rest:
+            return ok(*call(b, "POST", "/api/admin/reset", timeout=30))
+        key = rest[0]
+        if key.startswith("STREAMD_"):
+            return ok(*call(b, "POST", "/api/admin/env", {"key": key, "value": None}, timeout=30))
+        return ok(*call(b, "POST", "/api/settings", {"key": key, "value": None}, timeout=30))
+    if c == "stream" and len(rest) == 1:
+        return ok(*call(b, "POST", f"/api/stream/{rest[0]}", timeout=30))
+    if c == "service" and len(rest) == 2:
+        return ok(*call(b, "POST", f"/api/admin/service/{rest[0]}/{rest[1]}", timeout=30))
+    if c == "reboot":
+        return ok(*call(b, "POST", "/api/admin/reboot"))
+    die(f"unknown command: {' '.join(a)} (cobol-ctl --help)", 2)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
