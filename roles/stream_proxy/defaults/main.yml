@@ -5,3 +5,10 @@ stream_proxy__mediamtx_commit: "e3e1403995589b18546f28a0b12174c459ed1a72"  # fix
 # order, and without a tolerance every reordered packet is NAKed and retransmitted (40 % of the packets
 # in the broadcast-over-lte lab). 50 ≈ 130–170 ms at 3–4 Mbit/s. 0 = off.
 stream_proxy__srt_lossmaxttl: 50
+
+# SRT encryption (AES) per path (co-streaming/broadcast-over-lte#45): a backpack's slots and its
+# passphrase, the same as its STREAMD_SRT_PASSPHRASE. Secret: from the vault, e.g.
+#   stream_proxy__srt_publish_passphrases:
+#     x/slot8: "{{ vault_cobol01_srt_passphrase }}"
+# A publisher without the passphrase (or a wrong one) is refused on that path; 10–79 characters.
+stream_proxy__srt_publish_passphrases: {}

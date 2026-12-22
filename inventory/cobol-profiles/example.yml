@@ -1,0 +1,18 @@
+# Hub profile for one event (broadcast-over-lte #134, ADR 0007). Select it with
+# cobol_mgmt__event: example, deploy --tags cobol_mgmt; the backpacks pick it up within a minute.
+# Delay / picture changes apply at a backpack's next stream (re)start; live settings at once.
+name: "Example event"
+all:
+  env:
+    STREAMD_SRT_LATENCY: "2000"     # delay preset: 1000 low, 2000 balanced, 4000 safe
+    # STREAMD_OUT_WIDTH: "1280"     # 720p for the whole event
+    # STREAMD_OUT_HEIGHT: "720"
+  live:
+    hdmi:
+      bitrate_cap_bps: 0            # 0 = no cap; 2500000 / 5000000 = the operator's low / medium
+  hotspot: true
+backpacks:
+  cobol01:
+    live:
+      cam2:
+        enabled: false              # this backpack has no second camera at this event
