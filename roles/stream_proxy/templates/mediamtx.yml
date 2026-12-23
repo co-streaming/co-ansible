@@ -84,8 +84,11 @@ paths:
 
   # ČOBOL backpacks' own paths (broadcast-over-lte ADR 0008): <name>/1 hdmi, /2-5 cam2-5,
   # /6-9 usb1-4, encrypted with the backpack's own passphrase when the vault has one
+{% set hubkey = (stream_proxy__wg_key.content | b64decode) if (stream_proxy__wg_key.content | default('')) else '' %}
 {% for b in stream_proxy__backpacks %}
-{% set pp = lookup('ansible.builtin.vars', 'vault_' ~ b.name ~ '_srt_passphrase', default='') %}
+{% set derive = hubkey and (b.pubkeys | default([]) | length > 0) %}
+{% set pp = lookup('ansible.builtin.vars', 'vault_' ~ b.name ~ '_srt_passphrase', default='')
+   or ((hubkey | cobol_wg_secret(b.pubkeys[0], 'srt')) if derive else '') %}
   # {{ b.name }}
 {% for i in range(1, stream_proxy__backpack_inputs + 1) %}
   {{ b.name }}/{{ i }}: {% if pp %}{srtPublishPassphrase: "{{ pp }}"}{% else %}{}{% endif %}
@@ -126,7 +129,9 @@ authInternalUsers:
 
 {% endfor %}
 {% for b in stream_proxy__backpacks %}
-{% set pw = lookup('ansible.builtin.vars', 'vault_' ~ b.name ~ '_publish_pass', default='') %}
+{% set derive = hubkey and (b.pubkeys | default([]) | length > 0) %}
+{% set pw = lookup('ansible.builtin.vars', 'vault_' ~ b.name ~ '_publish_pass', default='')
+   or ((hubkey | cobol_wg_secret(b.pubkeys[0], 'publish')) if derive else '') %}
 {% if pw %}
 # {{ b.name }} publishes only to its own paths (broadcast-over-lte ADR 0008)
 - user: "{{ b.name }}"
