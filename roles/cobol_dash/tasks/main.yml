@@ -64,10 +64,14 @@
         apk add --no-cache musl-dev >/dev/null
         cargo build --release --locked -p hubd
         install -m 0755 /target/release/hubd /out/hubd
-  # cargo rebuilds only what changed (the target dir is a volume)
+  # cargo rebuilds only what changed (the target dir is a volume). Both builds start at once and
+  # are awaited below (as csc's are): the SPA builds while cargo compiles.
+  async: 1800
+  poll: 0
+  register: cobol_dash__hubd_build
   changed_when: true
 
-- name: Build the SPA
+- name: Build the SPA (in parallel with hubd)
   become: true
   ansible.builtin.command:
     argv:
@@ -91,6 +95,24 @@
         find /www -mindepth 1 -delete
         cp -a dist/. /www/
         rm -rf node_modules dist
+  async: 900
+  poll: 0
+  register: cobol_dash__spa_build
+  changed_when: true
+
+- name: Wait for both builds
+  become: true
+  ansible.builtin.async_status:
+    jid: "{{ item.ansible_job_id }}"
+  loop:
+    - "{{ cobol_dash__hubd_build }}"
+    - "{{ cobol_dash__spa_build }}"
+  loop_control:
+    label: "{{ item.ansible_job_id }}"
+  register: cobol_dash__build_done
+  until: cobol_dash__build_done.finished
+  retries: 180
+  delay: 10
   changed_when: true
 
 - name: Install hubd
