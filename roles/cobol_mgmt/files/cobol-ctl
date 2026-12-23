@@ -13,18 +13,34 @@
   cobol-ctl service  <bp> <unit> start|stop|restart
   cobol-ctl reboot   <bp>
   cobol-ctl log      <bp>                     the stream's recent journal
-  cobol-ctl wifi                              Wi-Fi networks operators added on the backpacks (no passwords)
-  cobol-ctl wifi-sync                         collect them and put them into every backpack's hub profile
+  cobol-ctl ssh      <bp> [command…]          ssh to the backpack (cobol@10.99.10.N, MPTCP); with your key:
+                                              log in to the hub with `ssh -A`
+
+  Wi-Fi networks the backpacks join as an uplink (#28; whether the radio is a hotspot or an uplink:
+  `set <bp> wifi hotspot|uplink|auto`):
+  cobol-ctl wifi                              every network the hub hands out, and where it comes from
+  cobol-ctl wifi add <ssid> [psk|--open]      a network for every backpack (no psk: asked for, kept out of
+                                              the shell history)
+  cobol-ctl wifi del <ssid>                   remove one added here
+  cobol-ctl wifi <bp>                         what that backpack knows, and which one it's on
+  cobol-ctl wifi <bp> scan                    networks in range of it (not while its Wi-Fi is the hotspot)
+  cobol-ctl wifi <bp> add <ssid> [psk|--open] add on that backpack, as its operator would (reaches the others too)
+  cobol-ctl wifi <bp> forget <ssid>           forget one its operator added
+  cobol-ctl wifi-sync                         pull the operators' networks, rebuild every hub profile
                                               (the cobol-wifi-sync timer runs it every 2 minutes)
 
+The backpack may come first too: `cobol-ctl cobol01 ssh`, `cobol-ctl 1 status`.
 <bp> is a name (cobol01), an index (1) or a management IP. Backpacks and their tokens:
 /etc/cobol-ctl/backpacks.json (root only, from co-ansible). Changes need the backpack's token;
 backpackd takes admin requests only from the management network.
 """
+import getpass
 import json
 import os
+import shutil
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 CONF = "/etc/cobol-ctl/backpacks.json"
@@ -33,6 +49,11 @@ PROFILES_BASE = "/etc/cobol-profiles"
 PROFILES_SERVED = "/srv/cobol-profiles"
 # the last list pulled from each backpack: an unreachable one keeps its networks in the profiles
 WIFI_CACHE = "/var/lib/cobol-ctl/wifi"
+# networks added on the hub with `cobol-ctl wifi add` (a source next to the backpacks' lists)
+WIFI_HUB = "_hub"
+SSH_USER = "cobol"
+COMMANDS = {"list", "status", "settings", "layers", "set", "reset", "stream", "service", "reboot", "log",
+            "ssh", "wifi", "wifi-sync", "help", "-h", "--help"}
 YES = {"on", "true", "yes", "1"}
 NO = {"off", "false", "no", "0"}
 
@@ -220,29 +241,123 @@ def cmd_wifi_sync(verbose=True):
             print(f"{f}: updated")
 
 
-def cmd_wifi():
+def hub_list():
+    try:
+        with open(os.path.join(WIFI_CACHE, f"{WIFI_HUB}.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def network_args(rest):
+    """<ssid> [psk|--open] → {"ssid", "psk"}; no psk: asked for (not in the shell history)."""
+    if not rest:
+        die("which network? <ssid> [psk|--open]", 2)
+    ssid = rest[0]
+    if len(rest) > 1:
+        psk = "" if rest[1] == "--open" else rest[1]
+    else:
+        psk = getpass.getpass(f"password for {ssid!r} (empty = open): ")
+    if not 1 <= len(ssid.encode()) <= 32:
+        die("the network name is 1–32 bytes")
+    hexkey = len(psk) == 64 and all(c in "0123456789abcdefABCDEF" for c in psk)
+    if psk and not (8 <= len(psk) <= 63 or hexkey):
+        die("the password is 8–63 characters (or --open)")
+    return {"ssid": ssid, "psk": psk}
+
+
+def cmd_wifi(rest):
+    if rest and rest[0] == "add":
+        n = network_args(rest[1:])
+        os.makedirs(WIFI_CACHE, mode=0o700, exist_ok=True)
+        nets = [x for x in hub_list() if x.get("ssid") != n["ssid"]] + [n]
+        write_atomic(os.path.join(WIFI_CACHE, f"{WIFI_HUB}.json"), json.dumps(nets, indent=2), 0o600)
+        print(f"{n['ssid']}: added for every backpack")
+        return cmd_wifi_sync(verbose=False)
+    if rest and rest[0] in ("del", "rm", "remove"):
+        if len(rest) != 2:
+            die("wifi del <ssid>", 2)
+        ssid = rest[1]
+        nets = hub_list()
+        if not any(x.get("ssid") == ssid for x in nets):
+            src = collected().get(ssid)
+            if src:
+                die(f"{ssid!r} was added on {src[1]}: cobol-ctl wifi {src[1]} forget {ssid!r}")
+            die(f"no network {ssid!r} added here (an event's: edit the event profile)")
+        write_atomic(
+            os.path.join(WIFI_CACHE, f"{WIFI_HUB}.json"),
+            json.dumps([x for x in nets if x.get("ssid") != ssid], indent=2),
+            0o600,
+        )
+        print(f"{ssid}: removed")
+        return cmd_wifi_sync(verbose=False)
+    if rest:
+        _, b = pick(rest[0])
+        return cmd_wifi_backpack(b, rest[1:])
     nets = collected()
     if not nets:
-        print("no networks added on the backpacks")
-    for s, (p, bp) in sorted(nets.items()):
-        print(f"  {s:32} {'open' if not p else 'WPA2':5} from {bp}")
+        print("no networks added on the backpacks or here (the event's are in its profile)")
+    for s, (p, src) in sorted(nets.items()):
+        print(f"  {s:32} {'open' if not p else 'WPA2':5} {'added here' if src == WIFI_HUB else 'from ' + src}")
+
+
+def cmd_wifi_backpack(b, rest):
+    if not rest:
+        _, t = call(b, "GET", "/api/wifi")
+        v = json.loads(t)
+        print(f"radio: {'hotspot' if v.get('hotspot') else 'client (uplink)'}")
+        src = {"hub": "hub profile", "operator": "added by the operator", "board": "Ansible"}
+        for n in v.get("networks", []):
+            print(f"  {'*' if n.get('active') else ' '} {n['ssid']:32} {src.get(n['source'], n['source'])}")
+        return None
+    if rest[0] == "scan":
+        status, t = call(b, "GET", "/api/wifi/scan", timeout=30)
+        if status >= 400:
+            return ok(status, t)
+        for n in json.loads(t):
+            print(f"  {n['ssid']:32} {n['signal']:3} %  ch {n['chan']:<3} {'' if n['secured'] else 'open'}")
+        return None
+    if rest[0] == "add":
+        return ok(*call(b, "POST", "/api/wifi", network_args(rest[1:]), timeout=30))
+    if rest[0] in ("forget", "del", "rm") and len(rest) == 2:
+        return ok(*call(b, "DELETE", "/api/wifi/" + urllib.parse.quote(rest[1], safe=""), timeout=30))
+    die("wifi <bp> [scan | add <ssid> [psk] | forget <ssid>]", 2)
+
+
+def cmd_ssh(b, rest):
+    host = b["ip"].split(":")[0]
+    # the backpacks take the people's keys (broadcast-over-lte role users), not the hub's own
+    home_keys = [k for k in ("id_ed25519", "id_ecdsa", "id_rsa") if os.path.exists(os.path.expanduser(f"~/.ssh/{k}"))]
+    if not os.environ.get("SSH_AUTH_SOCK") and not home_keys:
+        print("cobol-ctl: no SSH agent here: log in to the hub with `ssh -A`, or from your machine: "
+              f"ssh -J <you>@<hub> {SSH_USER}@{host}", file=sys.stderr)
+    argv = ["ssh", f"{SSH_USER}@{host}", *rest]
+    # the tunnels are MPTCP subflows: a session survives one modem dropping
+    if shutil.which("mptcpize"):
+        argv = ["mptcpize", "run", *argv]
+    os.execvp(argv[0], argv)
 
 
 def main(a):
     if not a or a[0] in ("-h", "--help", "help"):
         print(__doc__.strip())
         return
+    # `cobol-ctl cobol01 ssh` = `cobol-ctl ssh cobol01`
+    if a[0] not in COMMANDS and len(a) >= 2 and a[1] in COMMANDS:
+        a = [a[1], a[0], *a[2:]]
     c = a[0]
     if c == "list":
         return cmd_list()
     if c == "wifi":
-        return cmd_wifi()
+        return cmd_wifi(a[1:])
     if c == "wifi-sync":
         return cmd_wifi_sync(verbose="-q" not in a)
     if len(a) < 2:
         die(f"{c}: which backpack?", 2)
     name, b = pick(a[1])
     rest = a[2:]
+    if c == "ssh":
+        return cmd_ssh(b, rest)
     if c == "status":
         return cmd_status(b)
     if c == "settings":
@@ -253,6 +368,8 @@ def main(a):
         return ok(*call(b, "GET", "/api/log"))
     if c == "set" and len(rest) == 2:
         key, v = rest
+        # the page calls it Wi-Fi; backpackd's key is still `hotspot`
+        key = "hotspot" if key == "wifi" else key
         if key.startswith("STREAMD_"):
             return ok(*call(b, "POST", "/api/admin/env", {"key": key, "value": v}, timeout=30))
         return ok(*call(b, "POST", "/api/settings", {"key": key, "value": value_of(key, v)}, timeout=30))
