@@ -268,14 +268,27 @@
     state: directory
     mode: "0700"
 
+# A token set on the hub by hand (cobol-ctl) is kept when the inventory has none for that backpack:
+# a run without it must not lock cobol-ctl out (it did on 2026-12-23)
+- name: Read the tokens already on the hub
+  become: true
+  ansible.builtin.slurp:
+    src: /etc/cobol-ctl/backpacks.json
+  register: cobol_mgmt__ctl_on_hub
+  failed_when: false
+  no_log: true
+
 - name: cobol-ctl's backpacks and their control tokens (root only)
   become: true
   ansible.builtin.copy:
     dest: /etc/cobol-ctl/backpacks.json
     content: |
+      {% set have = (cobol_mgmt__ctl_on_hub.content | b64decode | from_json)
+                    if cobol_mgmt__ctl_on_hub.content is defined else {} %}
       {% set out = {} %}
       {% for b in cobol_mgmt__backpacks %}
-      {% set _ = out.update({b.name: {'index': b.index, 'ip': '10.99.10.' ~ b.index, 'token': b.token | default('')}}) %}
+      {% set token = b.token | default('') or (have[b.name] | default({})).token | default('') %}
+      {% set _ = out.update({b.name: {'index': b.index, 'ip': '10.99.10.' ~ b.index, 'token': token}}) %}
       {% endfor %}
       {{ out | to_nice_json }}
     mode: "0600"
