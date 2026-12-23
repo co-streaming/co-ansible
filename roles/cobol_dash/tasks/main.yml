@@ -64,10 +64,28 @@
         apk add --no-cache musl-dev >/dev/null
         cargo build --release --locked -p hubd
         install -m 0755 /target/release/hubd /out/hubd
-  # cargo rebuilds only what changed (the target dir is a volume)
+  # cargo rebuilds only what changed (the target dir is a volume). Both builds start at once and
+  # are awaited below (as csc's are): the SPA builds while cargo compiles.
+  async: 1800
+  poll: 0
+  register: cobol_dash__hubd_build
   changed_when: true
 
-- name: Build the SPA
+# The SPA builds where csc's do (see defaults): on the control node with its pnpm by default, in a
+# node container on the hub under `remote_build`. Either way in parallel with hubd.
+- name: Build the SPA (control node, in parallel with hubd)
+  ansible.builtin.shell:
+    cmd: "{{ cobol_dash__pnpm_bin }} install --frozen-lockfile && {{ cobol_dash__pnpm_bin }} build"
+    chdir: "{{ cobol_dash__source_dir }}/web/hub"
+  delegate_to: localhost
+  become: false
+  async: 900
+  poll: 0
+  register: cobol_dash__spa_build_local
+  changed_when: true
+  when: not cobol_dash__build_remote | bool
+
+- name: Build the SPA (on the hub, remote_build)
   become: true
   ansible.builtin.command:
     argv:
@@ -77,7 +95,7 @@
       - -v
       - "{{ cobol_dash__home_dir }}/src/web/hub:/app"
       - -v
-      - "cobol-dash-npm:/root/.npm"
+      - "cobol-dash-pnpm:/pnpm-store"
       - -v
       - "{{ cobol_dash__www }}:/www"
       - -w
@@ -86,12 +104,49 @@
       - bash
       - -euc
       - |
-        npm ci --no-audit --no-fund
-        npm run build
+        corepack enable
+        pnpm config set store-dir /pnpm-store
+        pnpm install --frozen-lockfile
+        pnpm build
         find /www -mindepth 1 -delete
         cp -a dist/. /www/
         rm -rf node_modules dist
+  async: 900
+  poll: 0
+  register: cobol_dash__spa_build_remote
   changed_when: true
+  when: cobol_dash__build_remote | bool
+
+- name: Wait for hubd's build
+  become: true
+  ansible.builtin.async_status:
+    jid: "{{ cobol_dash__hubd_build.ansible_job_id }}"
+  register: cobol_dash__hubd_done
+  until: cobol_dash__hubd_done.finished
+  retries: 180
+  delay: 10
+
+# An async job is polled on the host that started it
+- name: Wait for the SPA's build
+  ansible.builtin.async_status:
+    # a skipped task still registers: pick the one that ran
+    jid: "{{ (cobol_dash__spa_build_remote if cobol_dash__build_remote | bool else cobol_dash__spa_build_local).ansible_job_id }}"
+  delegate_to: "{{ inventory_hostname if cobol_dash__build_remote | bool else 'localhost' }}"
+  become: "{{ cobol_dash__build_remote | bool }}"
+  register: cobol_dash__spa_done
+  until: cobol_dash__spa_done.finished
+  retries: 90
+  delay: 10
+
+- name: Publish the SPA built on the control node
+  synchronize:
+    src: "{{ cobol_dash__source_dir }}/web/hub/dist/"
+    dest: "{{ cobol_dash__www }}/"
+    delete: true
+    rsync_opts:
+      - "--no-owner"
+      - "--no-group"
+  when: not cobol_dash__build_remote | bool
 
 - name: Install hubd
   become: true

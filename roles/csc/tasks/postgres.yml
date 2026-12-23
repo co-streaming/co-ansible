@@ -5,6 +5,8 @@
       - "postgresql-client-{{ csc__pg_version }}"
       - python3-psycopg2  # needed by community.postgresql modules
     update_cache: true
+    # base refreshed the cache moments ago: no second apt update every deploy
+    cache_valid_time: 86400
     state: present
 
 - name: Ensure PostgreSQL listens on all interfaces (access gated by pg_hba + UFW)
