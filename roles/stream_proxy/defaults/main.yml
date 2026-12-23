@@ -14,3 +14,13 @@ stream_proxy__srt_lossmaxttl: 50
 #     x/slot8: "{{ vault_cobol01_srt_passphrase }}"
 # A publisher without the passphrase (or a wrong one) is refused on that path; 10–79 characters.
 stream_proxy__srt_publish_passphrases: {}
+
+# ČOBOL backpacks' slot ranges (co-streaming/broadcast-over-lte ADR 0008): backpack index N owns
+# x/slot<10N> … x/slot<10N+8> (hdmi, cam2-5, usb1-4), the same slot for the same input every time.
+# From cobol_mgmt__backpacks (name, index). Per backpack from the vault, both optional:
+#   vault_<name>_publish_pass     its publish account (user <name>), allowed only on its own range;
+#                                 the backpack's STREAMD_HUB_ACCOUNT=<name>:<pass>
+#   vault_<name>_srt_passphrase   AES on its slots, the backpack's STREAMD_SRT_PASSPHRASE
+# Slots 1-8 stay for the other productions.
+stream_proxy__backpacks: "{{ cobol_mgmt__backpacks | default([]) }}"
+stream_proxy__backpack_inputs: 9

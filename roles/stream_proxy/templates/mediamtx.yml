@@ -82,6 +82,17 @@ paths:
   {{ path('backpack1') }}
   {{ path('x/backpack1') }}
 
+  # ČOBOL backpacks' slot ranges (broadcast-over-lte ADR 0008): backpack N owns x/slot<10N> …
+  # x/slot<10N+8> (hdmi, cam2-5, usb1-4), encrypted with its own passphrase when the vault has one
+{% for b in stream_proxy__backpacks %}
+{% set pp = lookup('ansible.builtin.vars', 'vault_' ~ b.name ~ '_srt_passphrase', default='') %}
+  # {{ b.name }}
+{% for i in range(stream_proxy__backpack_inputs) %}
+  x/slot{{ 10 * b.index + i }}: {% if pp %}{srtPublishPassphrase: "{{ pp }}"}{% else %}{}{% endif %}
+
+{% endfor %}
+{% endfor %}
+
   # restreaming to arbitrary RTMP/SRT URLs (list loaded from /etc/mediamtx/restream.targets)
   restream:
     alwaysAvailable: false
@@ -113,6 +124,18 @@ authInternalUsers:
   - action: read
     path: restream
 
+{% endfor %}
+{% for b in stream_proxy__backpacks %}
+{% set pw = lookup('ansible.builtin.vars', 'vault_' ~ b.name ~ '_publish_pass', default='') %}
+{% if pw %}
+# {{ b.name }} publishes only to its own slot range (broadcast-over-lte ADR 0008)
+- user: "{{ b.name }}"
+  pass: "{{ pw }}"
+  permissions:
+  - action: publish
+    path: "~^x/slot{{ b.index }}[0-{{ stream_proxy__backpack_inputs - 1 }}]$"
+
+{% endif %}
 {% endfor %}
 - user: any
   pass:
