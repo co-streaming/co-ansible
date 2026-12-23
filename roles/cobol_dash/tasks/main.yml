@@ -1,0 +1,128 @@
+# Hub dashboard (broadcast-over-lte ADR 0009): build hubd and the SPA on the hub, install, run.
+- name: Packages hubd calls (snapshots, tunnels)
+  become: true
+  ansible.builtin.apt:
+    name: [ffmpeg, wireguard-tools, rsync]
+    state: present
+
+- name: Directories
+  become: true
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ cobol_dash__home_dir }}"
+    - "{{ cobol_dash__home_dir }}/src"
+    - "{{ cobol_dash__home_dir }}/out"
+    - "{{ cobol_dash__www }}"
+
+- name: Synchronize broadcast-over-lte (the workspace, without what the build doesn't need)
+  synchronize:
+    src: "{{ cobol_dash__source_dir }}/"
+    dest: "{{ cobol_dash__home_dir }}/src/"
+    delete: true
+    rsync_opts:
+      - "--exclude=.git"
+      - "--exclude=.claude"
+      - "--exclude=/target"
+      - "--exclude=node_modules"
+      - "--exclude=dist"
+      - "--exclude=.shot"
+      - "--exclude=/docs"
+      - "--exclude=/lab-results"
+      - "--exclude=/spikes"
+      - "--exclude=/scripts"
+      - "--exclude=tests-*"
+  delegate_to: localhost
+
+- name: Build hubd (static musl binary)
+  become: true
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - -v
+      - "{{ cobol_dash__home_dir }}/src:/src"
+      - -v
+      - "cobol-dash-cargo:/usr/local/cargo/registry"
+      - -v
+      - "cobol-dash-cargo-git:/usr/local/cargo/git"
+      - -v
+      - "cobol-dash-target:/target"
+      - -v
+      - "{{ cobol_dash__home_dir }}/out:/out"
+      - -e
+      - CARGO_TARGET_DIR=/target
+      - -w
+      - /src
+      - "{{ cobol_dash__rust_image }}"
+      - sh
+      - -euc
+      - |
+        apk add --no-cache musl-dev >/dev/null
+        cargo build --release --locked -p hubd
+        install -m 0755 /target/release/hubd /out/hubd
+  # cargo rebuilds only what changed (the target dir is a volume)
+  changed_when: true
+
+- name: Build the SPA
+  become: true
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - -v
+      - "{{ cobol_dash__home_dir }}/src/web/hub:/app"
+      - -v
+      - "cobol-dash-npm:/root/.npm"
+      - -v
+      - "{{ cobol_dash__www }}:/www"
+      - -w
+      - /app
+      - "{{ cobol_dash__node_image }}"
+      - bash
+      - -euc
+      - |
+        npm ci --no-audit --no-fund
+        npm run build
+        find /www -mindepth 1 -delete
+        cp -a dist/. /www/
+        rm -rf node_modules dist
+  changed_when: true
+
+- name: Install hubd
+  become: true
+  ansible.builtin.copy:
+    src: "{{ cobol_dash__home_dir }}/out/hubd"
+    dest: /usr/sbin/hubd
+    remote_src: true
+    mode: "0755"
+  notify: Restart hubd
+
+- name: hubd unit (from the crate, so it stays with the code)
+  become: true
+  ansible.builtin.copy:
+    src: "{{ cobol_dash__home_dir }}/src/crates/hubd/systemd/hubd.service"
+    dest: /etc/systemd/system/hubd.service
+    remote_src: true
+    mode: "0644"
+  notify: Restart hubd
+
+- name: hubd settings
+  become: true
+  ansible.builtin.template:
+    src: hubd.default.j2
+    dest: /etc/default/hubd
+    mode: "0644"
+  notify: Restart hubd
+
+- name: Run hubd
+  become: true
+  ansible.builtin.systemd:
+    name: hubd
+    enabled: true
+    state: started
+    daemon_reload: true
