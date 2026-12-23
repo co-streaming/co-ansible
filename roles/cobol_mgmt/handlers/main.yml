@@ -24,6 +24,11 @@
     state: restarted
     daemon_reload: true
 
+- name: Sync Wi-Fi networks into the profiles
+  become: true
+  ansible.builtin.command: /usr/local/bin/cobol-ctl wifi-sync
+  changed_when: true
+
 - name: Restart cobol-profiles
   become: true
   ansible.builtin.systemd:

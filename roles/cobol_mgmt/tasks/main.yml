@@ -49,6 +49,46 @@
   register: cobol_mgmt__priv
   no_log: true
 
+- name: Wi-Fi sync service and timer (operators' networks → every hub profile, #28)
+  become: true
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    content: "{{ item.content }}"
+    mode: "0644"
+  loop:
+    - name: cobol-wifi-sync.service
+      content: |
+        # Managed by Ansible (co-ansible cobol_mgmt)
+        [Unit]
+        Description=ČOBOL: Wi-Fi networks added on the backpacks into every hub profile
+        After=cobol-mgmt-hub.service
+
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/bin/cobol-ctl wifi-sync -q
+    - name: cobol-wifi-sync.timer
+      content: |
+        # Managed by Ansible (co-ansible cobol_mgmt)
+        [Unit]
+        Description=ČOBOL: Wi-Fi networks sync every 2 minutes
+
+        [Timer]
+        OnBootSec=1min
+        OnUnitActiveSec=2min
+
+        [Install]
+        WantedBy=timers.target
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Run the Wi-Fi sync timer
+  become: true
+  ansible.builtin.systemd:
+    name: cobol-wifi-sync.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+
 # --- interfaces (wg-quick, Table = off)
 - name: Tunnel interfaces wg-m0..
   become: true
@@ -160,26 +200,32 @@
       {{ (lookup('ansible.builtin.file', cobol_mgmt__profiles_dir ~ '/' ~ cobol_mgmt__event ~ '.yml') | from_yaml)
          if cobol_mgmt__event else {} }}
 
-- name: Profile directory
+# Ansible writes the event's profiles to /etc/cobol-profiles; `cobol-ctl wifi-sync` serves them
+# from /srv/cobol-profiles with the Wi-Fi networks the operators added on the backpacks (#28)
+- name: Profile directories
   become: true
   ansible.builtin.file:
-    path: /srv/cobol-profiles
+    path: "{{ item.path }}"
     state: directory
-    mode: "0755"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /etc/cobol-profiles, mode: "0700" }
+    - { path: /srv/cobol-profiles, mode: "0755" }
 
 - name: Profile per backpack (`all` + its own section)
   become: true
   ansible.builtin.copy:
-    dest: "/srv/cobol-profiles/10.99.10.{{ item.index }}.json"
+    dest: "/etc/cobol-profiles/10.99.10.{{ item.index }}.json"
     content: >-
       {{ ((cobol_mgmt__profile.all | default({}))
           | combine(cobol_mgmt__profile.backpacks[item.name] | default({}), recursive=true)
           | combine({'name': cobol_mgmt__profile.name | default(cobol_mgmt__event)} if cobol_mgmt__event else {}))
          | to_nice_json }}
-    mode: "0644"
+    mode: "0600"
   loop: "{{ cobol_mgmt__backpacks }}"
   loop_control:
     label: "{{ item.name }}"
+  notify: Sync Wi-Fi networks into the profiles
 
 - name: Profile server unit
   become: true
@@ -222,14 +268,28 @@
     state: directory
     mode: "0700"
 
+# A token set on the hub by hand (cobol-ctl) is kept when the inventory has none for that backpack:
+# a run without it must not lock cobol-ctl out (it did on 2026-12-23)
+- name: Read the tokens already on the hub
+  become: true
+  ansible.builtin.slurp:
+    src: /etc/cobol-ctl/backpacks.json
+  register: cobol_mgmt__ctl_on_hub
+  failed_when: false
+  no_log: true
+
 - name: cobol-ctl's backpacks and their control tokens (root only)
   become: true
   ansible.builtin.copy:
     dest: /etc/cobol-ctl/backpacks.json
     content: |
+      {% set have = (cobol_mgmt__ctl_on_hub.content | b64decode | from_json)
+                    if cobol_mgmt__ctl_on_hub.content is defined else {} %}
       {% set out = {} %}
       {% for b in cobol_mgmt__backpacks %}
-      {% set _ = out.update({b.name: {'index': b.index, 'ip': '10.99.10.' ~ b.index, 'token': b.token | default('')}}) %}
+      {% set token = b.token | default('') or (have[b.name] | default({})).token | default('') %}
+      {% set _ = out.update({b.name: {'index': b.index, 'ip': '10.99.10.' ~ b.index, 'token': token,
+                                      'pubkey': (b.pubkeys | default([''], true))[0]}}) %}
       {% endfor %}
       {{ out | to_nice_json }}
     mode: "0600"
