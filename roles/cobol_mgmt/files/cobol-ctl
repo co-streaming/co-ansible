@@ -202,9 +202,12 @@ def input_rows(s):
         notes = []
         if c.get("held_for_primary"):
             notes.append("held")
+        row = {**c, "kind": "USB" if c.get("usb") else "phone"}
         if c.get("idle"):
-            notes.append("idle")
-        rows.append({**c, "kind": "USB" if c.get("usb") else "phone", "detail": ", ".join(notes)})
+            # no source, output off: nothing goes to the hub (the bitrate is only the encoder's setting)
+            row.update(state="idle", bitrate_bps=0)
+            notes.append("no camera: nothing sent" if c.get("usb") else "no phone: nothing sent")
+        rows.append({**row, "detail": ", ".join(notes)})
     for r in rows:
         if (live.get(r["name"]) or {}).get("enabled") is False:
             r["state"] = "switched_off"
