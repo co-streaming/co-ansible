@@ -10,8 +10,8 @@
                                               else saved, with the scp command to fetch it
   cobol-ctl tunnels  <bp>                     the management tunnels from the hub's side: per modem, handshake,
                                               traffic, which one routes now
-  cobol-ctl slots                             the backpacks' paths on the hub (cobol01/1 hdmi, /2-5 cam2-5,
-                                              /6-9 usb1-4): publishing, bitrate, readers
+  cobol-ctl slots                             the backpacks' paths on the hub (cobol01/1 hdmi, /2-3 cam2-3,
+                                              /4-5 usb1-2): publishing, bitrate, readers
   cobol-ctl all <command> [args…]             a command on every backpack, e.g. `all set delay safe`,
                                               `all stream start`, `all ssh uptime` (stop / reboot ask first)
   cobol-ctl settings <bp>                     the operator's settings with their source
@@ -79,8 +79,8 @@ COMMANDS = {"list", "status", "inputs", "ready", "preview", "tunnels", "slots", 
 PER_BACKPACK = {"status", "inputs", "ready", "preview", "tunnels", "settings", "layers", "set", "reset",
                 "stream", "service", "reboot", "log", "ssh", "wifi"}
 MEDIAMTX_METRICS = "http://localhost:9998/metrics"
-# ADR 0008 (broadcast-over-lte): a backpack's inputs are on <name>/1 … <name>/9, in this order
-FIXED_INPUTS = ["hdmi", "cam2", "cam3", "cam4", "cam5", "usb1", "usb2", "usb3", "usb4"]
+# ADR 0008 (broadcast-over-lte): a backpack's inputs are on <name>/1 … <name>/5, in this order
+FIXED_INPUTS = ["hdmi", "cam2", "cam3", "usb1", "usb2"]
 # set by `all`: no exec, no prompts that would repeat per backpack
 ALL_MODE = False
 YES = {"on", "true", "yes", "1"}
