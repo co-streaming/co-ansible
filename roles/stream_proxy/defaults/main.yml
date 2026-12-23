@@ -16,7 +16,7 @@ stream_proxy__srt_lossmaxttl: 50
 stream_proxy__srt_publish_passphrases: {}
 
 # ČOBOL backpacks' own paths (co-streaming/broadcast-over-lte ADR 0008): every backpack has
-# <name>/1 … <name>/9 (1 = hdmi, 2-5 = cam2-5, 6-9 = usb1-4), the same path for the same input every
+# <name>/1 … <name>/5 (1 = hdmi, 2-3 = cam2-3, 4-5 = usb1-2), the same path for the same input every
 # time, apart from the other productions' x/ slots. From cobol_mgmt__backpacks (name, pubkeys).
 # Its publish account (user <name>, allowed only on its own paths) and the AES passphrase on its
 # paths are derived from the management tunnel's WireGuard keys: X25519(the hub's wg-m0 private key,
@@ -25,5 +25,5 @@ stream_proxy__srt_publish_passphrases: {}
 #   vault_<name>_publish_pass     the backpack's STREAMD_HUB_ACCOUNT=<name>:<pass>
 #   vault_<name>_srt_passphrase   the backpack's STREAMD_SRT_PASSPHRASE
 stream_proxy__backpacks: "{{ cobol_mgmt__backpacks | default([]) }}"
-stream_proxy__backpack_inputs: 9
+stream_proxy__backpack_inputs: 5
 stream_proxy__backpack_derive: true

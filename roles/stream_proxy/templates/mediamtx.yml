@@ -82,8 +82,8 @@ paths:
   {{ path('backpack1') }}
   {{ path('x/backpack1') }}
 
-  # ČOBOL backpacks' own paths (broadcast-over-lte ADR 0008): <name>/1 hdmi, /2-5 cam2-5,
-  # /6-9 usb1-4, encrypted with the backpack's own passphrase when the vault has one
+  # ČOBOL backpacks' own paths (broadcast-over-lte ADR 0008): <name>/1 hdmi, /2-3 cam2-3,
+  # /4-5 usb1-2, encrypted with the backpack's own passphrase when the vault has one
 {% set hubkey = (stream_proxy__wg_key.content | b64decode) if (stream_proxy__wg_key.content | default('')) else '' %}
 {% for b in stream_proxy__backpacks %}
 {% set derive = hubkey and (b.pubkeys | default([]) | length > 0) %}
