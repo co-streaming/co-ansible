@@ -10,8 +10,8 @@
                                               else saved, with the scp command to fetch it
   cobol-ctl tunnels  <bp>                     the management tunnels from the hub's side: per modem, handshake,
                                               traffic, which one routes now
-  cobol-ctl slots                             the hub's x/slotNN paths: whose (backpack + input), publishing,
-                                              bitrate, readers
+  cobol-ctl slots                             the backpacks' paths on the hub (cobol01/1 hdmi, /2-5 cam2-5,
+                                              /6-9 usb1-4): publishing, bitrate, readers
   cobol-ctl all <command> [args…]             a command on every backpack, e.g. `all set delay safe`,
                                               `all stream start`, `all ssh uptime` (stop / reboot ask first)
   cobol-ctl settings <bp>                     the operator's settings with their source
@@ -76,7 +76,7 @@ COMMANDS = {"list", "status", "inputs", "ready", "preview", "tunnels", "slots", 
 PER_BACKPACK = {"status", "inputs", "ready", "preview", "tunnels", "settings", "layers", "set", "reset",
                 "stream", "service", "reboot", "log", "ssh", "wifi"}
 MEDIAMTX_METRICS = "http://localhost:9998/metrics"
-# ADR 0008 (broadcast-over-lte): slot = 10 × the backpack's index + the input's IDX
+# ADR 0008 (broadcast-over-lte): a backpack's inputs are on <name>/1 … <name>/9, in this order
 FIXED_INPUTS = ["hdmi", "cam2", "cam3", "cam4", "cam5", "usb1", "usb2", "usb3", "usb4"]
 # set by `all`: no exec, no prompts that would repeat per backpack
 ALL_MODE = False
@@ -214,7 +214,7 @@ def input_rows(s):
 def print_inputs(s):
     print(f"  {'input':8} {'kind':6} {'state':13} {'slot':9} {'Mbps':>5} {'fps in':>6}  notes")
     for r in input_rows(s):
-        slot = f"x/slot{r['slot']}" if r.get("slot") is not None else "-"
+        slot = r.get("slot") or "-"
         fps = r.get("in_fps")
         print(f"  {r['name']:8} {r['kind']:6} {r.get('state') or '?':13} {slot:9} {mbps(r.get('bitrate_bps')):>5} "
               f"{'-' if fps is None else round(fps):>6}  {r.get('detail') or ''}")
@@ -351,16 +351,15 @@ def cmd_slots():
     a = mediamtx_paths()
     time.sleep(1)
     z = mediamtx_paths()
-    owner = {}
-    for name, b in backpacks().items():
-        for idx, inp in enumerate(FIXED_INPUTS):
-            owner[f"x/slot{10 * int(b['index']) + idx}"] = f"{name} {inp}"
-    names = sorted((n for n in z if n.startswith("x/slot")), key=lambda n: int(re.sub(r"\D", "", n) or 0))
-    print(f"  {'path':10} {'whose':16} {'state':10} {'Mbps':>5} {'readers':>7}")
+    owner = {f"{name}/{i + 1}": inp for name in backpacks() for i, inp in enumerate(FIXED_INPUTS)}
+    names = [n for n in owner if n in z]
+    if not names:
+        die("no backpack paths on this hub's mediamtx (co-ansible stream_proxy: cobol01/1 …)")
+    print(f"  {'path':11} {'input':6} {'state':10} {'Mbps':>5} {'readers':>7}")
     for n in names:
         ready, inb, readers = z[n]
         rate = max(0.0, inb - a.get(n, (False, inb, 0))[1]) * 8
-        print(f"  {n:10} {owner.get(n, '-'):16} {'PUBLISHING' if ready else 'free':10} {mbps(rate):>5} {readers:>7}")
+        print(f"  {n:11} {owner[n]:6} {'PUBLISHING' if ready else 'free':10} {mbps(rate):>5} {readers:>7}")
 
 
 def cmd_all(rest):
