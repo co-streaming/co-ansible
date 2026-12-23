@@ -1,0 +1,23 @@
+# Hub dashboard for the ČOBOL backpacks (broadcast-over-lte ADR 0009, #177): hubd + its SPA at
+# cobol.<domain>, behind Casdoor (groups telemetry = read, cobol = operate, admin). Needs cobol_mgmt
+# on the same host (backpacks.json, the hub's wg-m0 key, the management tunnels).
+#
+# Like csc, it is built on the hub in throwaway containers from a checkout of broadcast-over-lte
+# next to this repo: hubd as a static musl binary (rust:alpine, so the host's glibc doesn't
+# matter), the SPA with node. A second deploy reuses the cargo and npm caches.
+cobol_dash__domain: "cobol.{{ web_proxy__domain }}"
+cobol_dash__source_dir: "{{ playbook_dir }}/../../broadcast-over-lte"
+cobol_dash__home_dir: /opt/cobol-dash
+cobol_dash__www: "{{ cobol_dash__home_dir }}/www"
+cobol_dash__port: 8098
+cobol_dash__rust_image: rust:alpine
+cobol_dash__node_image: node:24-slim
+
+# Links on the page: the event profile and Ansible variables in git, history in Grafana
+cobol_dash__co_ansible_url: https://github.com/co-streaming/co-ansible/blob/main/
+cobol_dash__repo_url: https://github.com/co-streaming/broadcast-over-lte/blob/main/
+cobol_dash__grafana_url: "https://{{ web_proxy__domain }}/grafana/d/co-backpack"
+
+# poll every backpack this often (ms); settings every Nth poll
+cobol_dash__poll_ms: 2000
+cobol_dash__settings_every: 5

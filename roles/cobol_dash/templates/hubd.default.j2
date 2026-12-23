@@ -1,0 +1,9 @@
+# Managed by Ansible (co-ansible cobol_dash); read by hubd.service (broadcast-over-lte crates/hubd)
+HUBD_LISTEN=127.0.0.1:{{ cobol_dash__port }}
+HUBD_ORG={{ auth__org | default('co-streaming') }}
+HUBD_EVENT=/etc/hubd/event.json
+HUBD_POLL_MS={{ cobol_dash__poll_ms }}
+HUBD_SETTINGS_EVERY={{ cobol_dash__settings_every }}
+HUBD_CO_ANSIBLE_URL={{ cobol_dash__co_ansible_url }}
+HUBD_REPO_URL={{ cobol_dash__repo_url }}
+HUBD_GRAFANA_URL={{ cobol_dash__grafana_url }}

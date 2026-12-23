@@ -227,6 +227,30 @@
     label: "{{ item.name }}"
   notify: Sync Wi-Fi networks into the profiles
 
+# The hub dashboard (cobol_dash, broadcast-over-lte ADR 0009) names the file and key behind each
+# value: it needs the profile before merging. hubd reads it at every poll, no restart.
+- name: Hub dashboard directory
+  become: true
+  ansible.builtin.file:
+    path: /etc/hubd
+    state: directory
+    mode: "0755"
+
+- name: The event's raw profile for the hub dashboard (without Wi-Fi networks)
+  become: true
+  ansible.builtin.template:
+    src: hubd-event.json.j2
+    dest: /etc/hubd/event.json
+    mode: "0644"
+  when: cobol_mgmt__event | length > 0
+
+- name: No event, no raw profile
+  become: true
+  ansible.builtin.file:
+    path: /etc/hubd/event.json
+    state: absent
+  when: cobol_mgmt__event | length == 0
+
 - name: Profile server unit
   become: true
   ansible.builtin.template:

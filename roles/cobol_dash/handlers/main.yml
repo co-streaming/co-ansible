@@ -1,0 +1,6 @@
+- name: Restart hubd
+  become: true
+  ansible.builtin.systemd:
+    name: hubd
+    state: restarted
+    daemon_reload: true
