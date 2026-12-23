@@ -43,8 +43,10 @@ cobol_mgmt__ifaces: "{{ range(cobol_mgmt__tunnels) | map('string') | map('regex_
 #   all:        settings for every backpack
 #   backpacks:  per backpack name, merged over `all`
 # Keys: name, env (STREAMD_* from backpackd's allowlist), live per stream (enabled, muted,
-# bitrate_cap_bps), hotspot. The hub serves each backpack its own JSON on the management network
-# only: http://10.99.0.1:8099/10.99.10.N.json. Empty = no event: every backpack gets an empty
+# bitrate_cap_bps), hotspot (hotspot | uplink | auto), wifi ([{ssid, psk}]: networks the backpacks
+# may join as an uplink). The hub serves each backpack its own JSON on the management network
+# only: http://10.99.0.1:8099/10.99.10.N.json, with the Wi-Fi networks operators added on any
+# backpack appended (cobol-ctl wifi-sync, every 2 minutes). Empty = no event: every backpack gets an empty
 # profile and runs on Ansible's settings.
 cobol_mgmt__event: ""
 cobol_mgmt__profiles_dir: "{{ inventory_dir }}/cobol-profiles"
