@@ -2,9 +2,12 @@
 # cobol.<domain>, behind Casdoor (groups telemetry = read, cobol = operate, admin). Needs cobol_mgmt
 # on the same host (backpacks.json, the hub's wg-m0 key, the management tunnels).
 #
-# Like csc, it is built on the hub in throwaway containers from a checkout of broadcast-over-lte
-# next to this repo: hubd as a static musl binary (rust:alpine, so the host's glibc doesn't
-# matter), the SPA with node. A second deploy reuses the cargo and npm caches.
+# Built from a checkout of broadcast-over-lte next to this repo, the way csc is:
+# - hubd always on the hub, in a throwaway rust:alpine container (a static musl binary, so the
+#   host's glibc doesn't matter; the control node is arm64, the hub amd64). The cargo caches are
+#   docker volumes.
+# - the SPA (pnpm) on the control node by default, rsynced to the hub; with the `remote_build` tag
+#   (`--tags cobol_dash,remote_build`) in a node container on the hub instead, as csc's.
 cobol_dash__domain: "cobol.{{ web_proxy__domain }}"
 cobol_dash__source_dir: "{{ playbook_dir }}/../../broadcast-over-lte"
 cobol_dash__home_dir: /opt/cobol-dash
@@ -12,6 +15,9 @@ cobol_dash__www: "{{ cobol_dash__home_dir }}/www"
 cobol_dash__port: 8098
 cobol_dash__rust_image: rust:alpine
 cobol_dash__node_image: node:24-slim
+cobol_dash__build_remote: "{{ 'remote_build' in ansible_run_tags }}"
+# control-node build only
+cobol_dash__pnpm_bin: pnpm
 
 # Links on the page: the event profile and Ansible variables in git, history in Grafana
 cobol_dash__co_ansible_url: https://github.com/co-streaming/co-ansible/blob/main/
