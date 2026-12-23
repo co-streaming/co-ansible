@@ -41,9 +41,11 @@
                                               (the cobol-wifi-sync timer runs it every 2 minutes)
 
 The backpack may come first too: `cobol-ctl cobol01 ssh`, `cobol-ctl 1 status`.
-<bp> is a name (cobol01), an index (1) or a management IP. Backpacks and their tokens:
-/etc/cobol-ctl/backpacks.json (root only, from co-ansible). Changes need the backpack's token;
-backpackd takes admin requests only from the management network.
+<bp> is a name (cobol01), an index (1) or a management IP. Backpacks: /etc/cobol-ctl/backpacks.json
+(root only, from co-ansible). Changes need a token: the hub's, derived from the management tunnel's
+WireGuard keys (the hub's wg-m0 private key, the backpack's wg-m0 public key: the backpack derives the
+same, broadcast-over-lte ADR 0008), or a stored one (the operator's, as a fallback). backpackd takes
+admin requests only from the management network.
 """
 import base64
 import concurrent.futures
@@ -69,6 +71,7 @@ WIFI_CACHE = "/var/lib/cobol-ctl/wifi"
 # networks added on the hub with `cobol-ctl wifi add` (a source next to the backpacks' lists)
 WIFI_HUB = "_hub"
 SSH_USER = "cobol"
+HUB_WG_KEY = "/etc/wireguard/cobol-hub-wg-m0.key"
 COMMANDS = {"list", "status", "inputs", "ready", "preview", "tunnels", "slots", "all", "settings", "layers",
             "set", "reset", "stream", "service", "reboot", "log", "ssh", "wifi", "wifi-sync",
             "help", "-h", "--help"}
@@ -105,21 +108,55 @@ def pick(arg):
     die(f"no backpack {arg!r} (known: {', '.join(bps) or 'none'})")
 
 
-def call(b, method, path, body=None, timeout=10):
-    req = urllib.request.Request(f"http://{b['ip']}{path}", method=method)
-    if b.get("token"):
-        req.add_header("Authorization", f"Bearer {b['token']}")
-    data = None
-    if body is not None:
-        data = json.dumps(body).encode()
-        req.add_header("Content-Type", "application/json")
+def derived_token(b):
+    """The hub's token for a backpack: X25519(hub wg-m0 private key, backpack wg-m0 public key) +
+    HKDF-SHA256, label `control` (the same as co-ansible's / broadcast-over-lte's cobol_wg_secret)."""
+    if not b.get("pubkey"):
+        return ""
     try:
-        with urllib.request.urlopen(req, data=data, timeout=timeout) as r:
-            return r.status, r.read().decode()
-    except urllib.error.HTTPError as e:
-        return e.code, e.read().decode()
-    except (urllib.error.URLError, OSError) as e:
-        die(f"{b['ip']}: {getattr(e, 'reason', e)}")
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
+        from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+        with open(HUB_WG_KEY) as f:
+            priv = X25519PrivateKey.from_private_bytes(base64.b64decode(f.read().strip()))
+        shared = priv.exchange(X25519PublicKey.from_public_bytes(base64.b64decode(b["pubkey"])))
+    except (ImportError, OSError, ValueError):
+        return ""
+    return HKDF(algorithm=hashes.SHA256(), length=16, salt=b"cobol-hub-v1", info=b"control").derive(shared).hex()
+
+
+def tokens(b):
+    """The tokens to try, the derived one first (a backpack not yet deployed with it: the stored one)."""
+    out = []
+    for t in (derived_token(b), b.get("token") or ""):
+        if t and t not in out:
+            out.append(t)
+    return out
+
+
+def call(b, method, path, body=None, timeout=10, quiet=False):
+    """(status, body); unreachable: dies, or (0, the reason) when quiet."""
+    data = None if body is None else json.dumps(body).encode()
+    candidates = tokens(b) or [""]
+    for i, t in enumerate(candidates):
+        req = urllib.request.Request(f"http://{b['ip']}{path}", method=method)
+        if t:
+            req.add_header("Authorization", f"Bearer {t}")
+        if data is not None:
+            req.add_header("Content-Type", "application/json")
+        try:
+            with urllib.request.urlopen(req, data=data, timeout=timeout) as r:
+                return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            if e.code == 401 and i + 1 < len(candidates):
+                continue
+            return e.code, e.read().decode()
+        except (urllib.error.URLError, OSError) as e:
+            if quiet:
+                return 0, str(getattr(e, "reason", e))
+            die(f"{b['ip']}: {getattr(e, 'reason', e)}")
+    return 401, "wrong or missing token"
 
 
 def ok(status, text):
@@ -444,16 +481,16 @@ def cmd_wifi_sync(verbose=True):
     """Pull every backpack's operator networks, rebuild the served profiles."""
     os.makedirs(WIFI_CACHE, mode=0o700, exist_ok=True)
     for name, b in backpacks().items():
-        if not b.get("token"):
+        if not tokens(b):
             continue
+        status, text = call(b, "GET", "/api/admin/wifi", timeout=5, quiet=True)
         try:
-            req = urllib.request.Request(f"http://{b['ip']}/api/admin/wifi")
-            req.add_header("Authorization", f"Bearer {b['token']}")
-            with urllib.request.urlopen(req, timeout=5) as r:
-                nets = json.load(r)
-        except Exception as e:  # noqa: BLE001 (unreachable / older backpackd: keep the cache)
-            if verbose:
-                print(f"{name}: {getattr(e, 'reason', e)}; keeping its last list")
+            if status != 200:
+                raise ValueError(f"HTTP {status}: {text.strip()[:80]}" if status else text)
+            nets = json.loads(text)
+        except ValueError as e:  # unreachable / older backpackd / a refused token: keep the cache
+            if verbose or status == 401:
+                print(f"{name}: {e}; keeping its last list")
             continue
         path = os.path.join(WIFI_CACHE, f"{name}.json")
         text = json.dumps(nets, indent=2, sort_keys=True)

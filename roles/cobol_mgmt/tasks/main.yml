@@ -288,7 +288,8 @@
       {% set out = {} %}
       {% for b in cobol_mgmt__backpacks %}
       {% set token = b.token | default('') or (have[b.name] | default({})).token | default('') %}
-      {% set _ = out.update({b.name: {'index': b.index, 'ip': '10.99.10.' ~ b.index, 'token': token}}) %}
+      {% set _ = out.update({b.name: {'index': b.index, 'ip': '10.99.10.' ~ b.index, 'token': token,
+                                      'pubkey': (b.pubkeys | default([''], true))[0]}}) %}
       {% endfor %}
       {{ out | to_nice_json }}
     mode: "0600"
