@@ -81,7 +81,7 @@
   become: false
   async: 900
   poll: 0
-  register: cobol_dash__spa_build
+  register: cobol_dash__spa_build_local
   changed_when: true
   when: not cobol_dash__build_remote | bool
 
@@ -113,7 +113,7 @@
         rm -rf node_modules dist
   async: 900
   poll: 0
-  register: cobol_dash__spa_build
+  register: cobol_dash__spa_build_remote
   changed_when: true
   when: cobol_dash__build_remote | bool
 
@@ -129,7 +129,8 @@
 # An async job is polled on the host that started it
 - name: Wait for the SPA's build
   ansible.builtin.async_status:
-    jid: "{{ cobol_dash__spa_build.ansible_job_id }}"
+    # a skipped task still registers: pick the one that ran
+    jid: "{{ (cobol_dash__spa_build_remote if cobol_dash__build_remote | bool else cobol_dash__spa_build_local).ansible_job_id }}"
   delegate_to: "{{ inventory_hostname if cobol_dash__build_remote | bool else 'localhost' }}"
   become: "{{ cobol_dash__build_remote | bool }}"
   register: cobol_dash__spa_done
