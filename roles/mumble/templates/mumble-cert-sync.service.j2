@@ -1,0 +1,9 @@
+# Managed by Ansible (co-ansible mumble)
+[Unit]
+Description=Caddy's certificate for mumble-server
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mumble-cert-sync
+# no "Started/Finished" line in the journal for every run
+LogLevelMax=notice

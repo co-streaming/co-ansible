@@ -1,0 +1,152 @@
+- name: Every account has a password
+  ansible.builtin.assert:
+    that: _mumble_missing | length == 0
+    fail_msg: "credentials.mumble has no password for: {{ _mumble_missing | join(', ') }}"
+    quiet: true
+  vars:
+    _mumble_accounts: >-
+      {{ mumble__directors
+         + (mumble__cameras | map(attribute='phones', default=[]) | flatten)
+         + (mumble__cameras | map(attribute='backpacks', default=[]) | flatten) }}
+    _mumble_missing: "{{ _mumble_accounts | reject('in', mumble__passwords.keys() | list) | list }}"
+
+- name: Install mumble-server
+  become: true
+  ansible.builtin.apt:
+    name: [mumble-server, openssl]
+    state: present
+    install_recommends: false
+
+# --- TLS certificate: Caddy's, kept fresh by a timer
+- name: Certificate sync and metrics scripts
+  become: true
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/usr/local/sbin/{{ item }}"
+    mode: "0755"
+  loop: [mumble-cert-sync, mumble-metrics]
+
+- name: Sync the certificate
+  become: true
+  ansible.builtin.command: /usr/local/sbin/mumble-cert-sync
+  register: _mumble_cert
+  changed_when: "'updated' in _mumble_cert.stdout"
+
+- name: Timer units
+  become: true
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - mumble-cert-sync.service
+    - mumble-cert-sync.timer
+    - mumble-metrics.service
+    - mumble-metrics.timer
+  notify: Restart mumble timers
+
+- name: Run the timers
+  become: true
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop: [mumble-cert-sync.timer, mumble-metrics.timer]
+
+# --- server
+# Accounts log in with their own password; the server password only stops everyone else, so nobody
+# needs to know it and it never leaves the host.
+- name: Generate the server password
+  become: true
+  ansible.builtin.shell: umask 077 && openssl rand -hex 24 > /etc/mumble/server-password
+  args:
+    creates: /etc/mumble/server-password
+
+- name: Read the server password
+  become: true
+  ansible.builtin.slurp:
+    src: /etc/mumble/server-password
+  register: _mumble_server_password
+  no_log: true
+
+- name: Server config
+  become: true
+  ansible.builtin.template:
+    src: mumble-server.ini.j2
+    dest: /etc/mumble/mumble-server.ini
+    owner: root
+    group: mumble-server
+    mode: "0640"
+  no_log: true
+  notify: Restart mumble-server
+
+- name: Run the server
+  become: true
+  ansible.builtin.systemd:
+    name: mumble-server
+    enabled: true
+    state: started
+
+# the accounts below need the database, which the server creates with this config
+- name: Apply the config now
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for the server
+  ansible.builtin.wait_for:
+    port: "{{ mumble__port }}"
+    timeout: 30
+
+# --- channels, accounts and ACLs: the server reads them only at start and has no config file for
+# them, so mumble-crew writes them to its database while it is stopped (only when they differ)
+- name: Crew script
+  become: true
+  ansible.builtin.copy:
+    src: mumble-crew
+    dest: /usr/local/sbin/mumble-crew
+    mode: "0755"
+
+- name: Compare channels, accounts and ACLs
+  become: true
+  ansible.builtin.command:
+    cmd: runuser -u mumble-server -- /usr/local/sbin/mumble-crew check
+    stdin: "{{ _mumble_crew | to_json }}"
+  vars: &crew
+    _mumble_crew:
+      directors: "{{ mumble__directors }}"
+      cameras: "{{ mumble__cameras }}"
+      passwords: "{{ mumble__passwords }}"
+  register: _mumble_check
+  changed_when: false
+  no_log: true
+
+- name: Apply channels, accounts and ACLs
+  when: "'differs' in _mumble_check.stdout"
+  become: true
+  block:
+    - name: Stop the server
+      ansible.builtin.systemd:
+        name: mumble-server
+        state: stopped
+
+    - name: Write channels, accounts and ACLs
+      ansible.builtin.command:
+        cmd: runuser -u mumble-server -- /usr/local/sbin/mumble-crew apply
+        stdin: "{{ _mumble_crew | to_json }}"
+      vars: *crew
+      changed_when: true
+      no_log: true
+  always:
+    - name: Start the server
+      ansible.builtin.systemd:
+        name: mumble-server
+        state: started
+
+# --- firewall
+- name: UFW allow Mumble
+  become: true
+  community.general.ufw:
+    rule: allow
+    port: "{{ mumble__port | string }}"
+    proto: "{{ item }}"
+  loop: [tcp, udp]

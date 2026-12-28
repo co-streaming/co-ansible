@@ -1,0 +1,9 @@
+# Managed by Ansible (co-ansible mumble)
+[Unit]
+Description=mumble-server metrics for node_exporter
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mumble-metrics
+# no "Started/Finished" line in the journal for every run
+LogLevelMax=notice

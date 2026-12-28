@@ -1,0 +1,8 @@
+- name: Mumble is off until its passwords are in the vault
+  ansible.builtin.debug:
+    msg: "credentials.mumble is not set, skipping the Mumble server (see roles/mumble/README.md)"
+  when: not mumble__passwords
+
+- name: Mumble server
+  ansible.builtin.include_tasks: server.yml
+  when: mumble__passwords | length > 0

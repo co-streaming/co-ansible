@@ -1,0 +1,29 @@
+; Managed by Ansible (co-ansible mumble). Channels, accounts and ACLs: mumble-crew.
+database=/var/lib/mumble-server/mumble-server.sqlite
+port={{ mumble__port }}
+serverpassword={{ _mumble_server_password.content | b64decode | trim }}
+users={{ mumble__max_users }}
+bandwidth={{ mumble__bandwidth }}
+sslCert=/etc/mumble/tls/cert.pem
+sslKey=/etc/mumble/tls/key.pem
+
+; name of the root channel (not a registration in the public server list)
+registerName=co-streaming
+welcometext="Hold push-to-talk to speak."
+suggestPushToTalk=true
+
+; everyone comes back to their own channel, or to Crew (see mumble-crew)
+rememberchannel=true
+defaultchannel=1
+
+; a phone on bad LTE reconnects often: only failed logins count towards the ban
+autobanSuccessfulConnections=false
+
+; answers to unencrypted pings: mumble-metrics counts users with them
+allowping=true
+
+; no admin interfaces, no LAN announcement; the log goes to the journal, not to the database
+ice=
+bonjour=false
+logfile=
+logdays=-1

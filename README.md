@@ -90,6 +90,7 @@ ansible-playbook -i inventory/orb.yaml playbooks/setup.yml --tags stream_proxy
 | `auth` | Casdoor (OIDC provider) + casdoor-forward-auth (Caddy `forward_auth` gateway) — see `roles/auth/README.md` |
 | `stream_proxy` | mediamtx binary + config, restream script + env, systemd unit, UFW rules |
 | `web_proxy` | Caddy + Caddyfile, UFW rules (80/443) |
+| `mumble` | Mumble server for the director ↔ camera operator audio — see `roles/mumble/README.md`; skipped until `credentials.mumble` is in the vault |
 | `gfx` | GFX overlay Docker Compose + config |
 | `csc` | [co-stream-control](https://github.com/thejoeejoee/co-stream-control): Postgres, api container, admin + gfx SPA builds, DMR 5G stack |
 | `remote_build` | *switch, not a role* — build the admin/gfx SPAs on the server instead of locally |
@@ -123,7 +124,7 @@ ansible-playbook -i inventory/csos.yml playbooks/setup.yml \
 
 Production secrets live in `csos.enc` (Ansible Vault). Local dev uses plaintext dummy values in `inventory/orb.yaml`.
 
-Secrets are structured as a `credentials` dict with keys: `stream_write`, `stream_read`, `telemetry`. Auth secrets (`auth__domain`, `auth__cookie_domain`, `auth__admin_pass`, `auth__forward_auth_cookie_secret`, `auth__google_client_id`, `auth__google_client_secret`, `auth__github_client_id`, `auth__github_client_secret`) are separate top-level keys — add them to `csos.enc` via `ansible-vault edit csos.enc --vault-password-file pass.env` before the first `auth`-tagged deploy.
+Secrets are structured as a `credentials` dict with keys: `stream_write`, `stream_read`, `telemetry`, `mumble` (optional, turns the Mumble server on). Auth secrets (`auth__domain`, `auth__cookie_domain`, `auth__admin_pass`, `auth__forward_auth_cookie_secret`, `auth__google_client_id`, `auth__google_client_secret`, `auth__github_client_id`, `auth__github_client_secret`) are separate top-level keys — add them to `csos.enc` via `ansible-vault edit csos.enc --vault-password-file pass.env` before the first `auth`-tagged deploy.
 
 ### Access control
 

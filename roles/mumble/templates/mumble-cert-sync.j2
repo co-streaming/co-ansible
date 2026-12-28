@@ -1,0 +1,39 @@
+#!/bin/bash
+# Managed by Ansible (co-ansible mumble): Caddy's certificate for mumble-server.
+# Prints "updated" when the server got a new one. Self-signed until Caddy has a certificate.
+set -euo pipefail
+
+domain={{ mumble__domain }}
+tls=/etc/mumble/tls
+home=$(getent passwd {{ mumble__caddy_user }} | cut -d: -f6 || true)
+
+install -d -o root -g mumble-server -m 0750 "$tls"
+new=$(mktemp -d "$tls/.new.XXXXXX")
+trap 'rm -rf "$new"' EXIT
+
+# newest one across issuers (Let's Encrypt, ZeroSSL, `tls internal`)
+crt=$(ls -t "$home"/.local/share/caddy/certificates/*/"$domain/$domain.crt" 2>/dev/null | head -n1 || true)
+if [[ -n $crt ]]; then
+    cp "$crt" "$new/cert.pem"
+    cp "${crt%.crt}.key" "$new/key.pem"
+elif [[ -s $tls/cert.pem ]]; then
+    exit 0
+else
+    openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$domain" \
+        -keyout "$new/key.pem" -out "$new/cert.pem" 2>/dev/null
+fi
+
+cmp -s "$new/cert.pem" "$tls/cert.pem" && cmp -s "$new/key.pem" "$tls/key.pem" && exit 0
+
+# caught in the middle of a renewal: keep the old pair, the next run gets it
+[[ $(openssl x509 -in "$new/cert.pem" -noout -pubkey) == "$(openssl pkey -in "$new/key.pem" -pubout)" ]]
+
+chown root:mumble-server "$new"/*.pem
+chmod 0640 "$new"/*.pem
+mv "$new/key.pem" "$tls/key.pem"
+mv "$new/cert.pem" "$tls/cert.pem"
+# USR1: load the certificate for new connections, without dropping anyone
+if systemctl is-active -q mumble-server; then
+    systemctl kill -s USR1 --kill-whom=main mumble-server
+fi
+echo updated

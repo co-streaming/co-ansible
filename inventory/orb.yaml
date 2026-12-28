@@ -24,6 +24,10 @@ csos:
         user: csc
         pass: csc
         name: csc
+      mumble:
+        - { user: director, pass: changeme-director }
+        - { user: cam1, pass: changeme-cam1 }
+        - { user: cam2, pass: changeme-cam2 }
 
     web_proxy__domain: csos.orb.local
     web_proxy__disable_tls: true

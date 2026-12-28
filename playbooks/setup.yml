@@ -28,6 +28,11 @@
       import_role:
         name: ../roles/web_proxy
 
+    # return audio for the camera operators (broadcast-over-lte ADR 0005)
+    - tags: [mumble]
+      import_role:
+        name: ../roles/mumble
+
     # - tags: [gfx]
     #   import_role:
     #     name: ../roles/gfx

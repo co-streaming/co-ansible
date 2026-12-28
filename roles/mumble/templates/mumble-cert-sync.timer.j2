@@ -1,0 +1,11 @@
+# Managed by Ansible (co-ansible mumble)
+[Unit]
+Description=Caddy's certificate for mumble-server
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1h
+OnActiveSec=10s
+
+[Install]
+WantedBy=timers.target
