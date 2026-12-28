@@ -15,6 +15,7 @@ credentials:
   mumble:
     - { user: director, pass: ... }
     - { user: cam1, pass: ... }
+    - { user: cam1-pack, pass: ... }
     - { user: cam2, pass: ... }
 ```
 
@@ -26,7 +27,7 @@ they go into links. Directors and cameras are listed in `defaults/main.yml`.
 ```
 Root          nobody can enter
 └── Crew      director(s)
-    ├── cam1  the operator of cam1 (phone, later also the backpack)
+    ├── cam1  the operator of cam1 (phone `cam1`, backpack `cam1-pack`)
     └── cam2  the operator of cam2
 ```
 
