@@ -7,7 +7,7 @@ issue [#39](https://github.com/co-streaming/broadcast-over-lte/issues/39).
 
 ## Turn it on
 
-Add a password per account to the vault (`ansible-vault edit csos.enc --vault-password-file .pass.env`),
+Add a password per person's account to the vault (`ansible-vault edit csos.enc --vault-password-file .pass.env`),
 then deploy with `--tags mumble`. Without `credentials.mumble` the role is skipped.
 
 ```yaml
@@ -15,12 +15,19 @@ credentials:
   mumble:
     - { user: director, pass: ... }
     - { user: cam1, pass: ... }
-    - { user: cam1-pack, pass: ... }
     - { user: cam2, pass: ... }
 ```
 
 Use long random passwords of letters and digits (`openssl rand -hex 12`): the port is public, and
-they go into links. Directors and cameras are listed in `defaults/main.yml`.
+they go into links.
+
+A backpack's account (`cam1-pack`) needs no password in the vault: the hub and the backpack both derive
+it from the management tunnel's WireGuard keys, like the publish accounts (broadcast-over-lte ADR 0008).
+`mumble__backpack_accounts` says which backpack uses the account, so deploy `cobol_mgmt` first. New
+tunnel keys mean a new password: deploy the hub (`--tags cobol_mgmt,mumble`), then the backpack. An
+entry in `credentials.mumble` wins; the backpack then needs the same one.
+
+Directors and cameras are listed in `defaults/main.yml`.
 
 ## Who hears whom
 
@@ -52,7 +59,7 @@ A phone and a backpack of the same camera share a channel, so they hear each oth
 | | |
 |-|-|
 | Server / port | `csos.josefkolar.cz` / `64738` |
-| Username / password | the account and its password from the vault |
+| Username / password | the account and its password from the vault (a backpack logs in by itself) |
 | Link (QR code) | `mumble://cam1:PASSWORD@csos.josefkolar.cz:64738/` |
 
 One account = one device: a second login with the same account disconnects the first. The link carries

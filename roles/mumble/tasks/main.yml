@@ -5,4 +5,6 @@
 
 - name: Mumble server
   ansible.builtin.include_tasks: server.yml
+  vars:
+    _mumble_passwords: "{{ _mumble_derived | default({}) | combine(mumble__passwords) }}"
   when: mumble__passwords | length > 0

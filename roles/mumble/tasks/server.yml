@@ -1,14 +1,43 @@
+# --- the backpacks' passwords, derived from the management tunnel's keys on both ends
+- name: Read the hub's wg-m0 key
+  become: true
+  ansible.builtin.slurp:
+    src: /etc/wireguard/cobol-hub-wg-m0.key
+  register: _mumble_hub_key
+  failed_when: false
+  no_log: true
+  when: mumble__backpack_accounts | length > 0
+
+- name: Derive the backpacks' passwords
+  ansible.builtin.set_fact:
+    _mumble_derived: >-
+      {{ _mumble_derived | default({})
+         | combine({item.key: _mumble_hub_key.content | b64decode | cobol_wg_secret(_mumble_pubkeys[item.value], 'talkback')}) }}
+  vars:
+    _mumble_pubkeys: >-
+      {{ dict(cobol_mgmt__backpacks | default([]) | map(attribute='name')
+              | zip(cobol_mgmt__backpacks | default([]) | map(attribute='pubkeys') | map('first'))) }}
+  loop: "{{ mumble__backpack_accounts | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when:
+    - _mumble_hub_key.content is defined
+    - item.value in _mumble_pubkeys
+  no_log: true
+
 - name: Every account has a password
   ansible.builtin.assert:
     that: _mumble_missing | length == 0
-    fail_msg: "credentials.mumble has no password for: {{ _mumble_missing | join(', ') }}"
+    fail_msg: >-
+      No password for: {{ _mumble_missing | join(', ') }}. People need one in credentials.mumble; a backpack
+      needs its entry in mumble__backpack_accounts and cobol_mgmt__backpacks, and the hub's keys (--tags cobol_mgmt).
     quiet: true
   vars:
     _mumble_accounts: >-
       {{ mumble__directors
          + (mumble__cameras | map(attribute='phones', default=[]) | flatten)
          + (mumble__cameras | map(attribute='backpacks', default=[]) | flatten) }}
-    _mumble_missing: "{{ _mumble_accounts | reject('in', mumble__passwords.keys() | list) | list }}"
+    _mumble_missing: "{{ _mumble_accounts | reject('in', _mumble_passwords.keys() | list) | list }}"
 
 - name: Install mumble-server
   become: true
@@ -115,7 +144,7 @@
     _mumble_crew:
       directors: "{{ mumble__directors }}"
       cameras: "{{ mumble__cameras }}"
-      passwords: "{{ mumble__passwords }}"
+      passwords: "{{ _mumble_passwords }}"
   register: _mumble_check
   changed_when: false
   no_log: true

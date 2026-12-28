@@ -27,7 +27,7 @@ csos:
       mumble:
         - { user: director, pass: changeme-director }
         - { user: cam1, pass: changeme-cam1 }
-        - { user: cam1-pack, pass: changeme-cam1-pack }
+        - { user: cam1-pack, pass: changeme-cam1-pack }  # derived in production, known here for testing
         - { user: cam2, pass: changeme-cam2 }
 
     web_proxy__domain: csos.orb.local

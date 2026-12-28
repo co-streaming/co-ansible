@@ -1,22 +1,27 @@
 # Return audio for the camera operators: Mumble server (broadcast-over-lte ADR 0005, #39).
 # How it fits together and how to connect a phone: roles/mumble/README.md.
 #
-# Passwords come from the vault, one per account below. Without `credentials.mumble` the role does
-# nothing:
+# People's passwords come from the vault, one per account below. Without `credentials.mumble` the
+# role does nothing:
 #   credentials:
 #     mumble:
 #       - { user: director, pass: ... }
 #       - { user: cam1, pass: ... }
-#       - { user: cam1-pack, pass: ... }
 mumble__passwords: "{{ (credentials | default({})).mumble | default([]) | items2dict(key_name='user', value_name='pass') }}"
 
 # Accounts in the Crew channel: they hear every camera, and talk to all of them or whisper to one.
 mumble__directors: [director]
 
+# Backpack accounts: {account: backpack in cobol_mgmt__backpacks}. Their passwords need no vault entry:
+# both ends derive them from the management tunnel's wg-m0 keys (cobol_wg_secret, label `talkback`,
+# broadcast-over-lte ADR 0008). An entry in credentials.mumble wins.
+mumble__backpack_accounts:
+  cam1-pack: cobol01
+
 # One channel per camera (Crew/<name>). An account can enter only its own camera's channel, hears
 # only the director and is heard only by the director. Phone and backpack are separate accounts, so
 # they don't kick each other off. `backpacks`: the account of voiced on the board (broadcast-over-lte,
-# `voiced__user`).
+# `voiced__user`), also in mumble__backpack_accounts above.
 mumble__cameras:
   - { name: cam1, phones: [cam1], backpacks: [cam1-pack] }
   - { name: cam2, phones: [cam2], backpacks: [] }
