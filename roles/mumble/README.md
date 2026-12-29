@@ -35,7 +35,8 @@ Directors and cameras are listed in `defaults/main.yml`.
 Root          nobody can enter
 └── Crew      director(s)
     ├── cam1  the operator of cam1 (phone `cam1`, backpack `cobol01`)
-    └── cam2  the operator of cam2
+    ├── cam2  the operator of cam2
+    └── Tech  troubleshooting: an admin and whoever they moved there, heard by nobody else
 ```
 
 | Speaks | Heard by |
@@ -53,6 +54,22 @@ Crew has to stay open because of a bug in Mumble 1.5 (stale permissions after a 
 comment at the ACLs in `files/mumble-crew`), which can also put an operator there after a reconnect.
 
 A phone and a backpack of the same camera share a channel, so they hear each other.
+
+## Troubleshooting a backpack or a phone: Tech
+
+An admin (`mumble__admins`, the director by default) drags the backpack (or a phone) to **Tech** in
+their Mumble client, joins Tech too, and talks to it alone: Tech is linked to nothing, so Crew and the
+cameras hear none of it, and the operator hears only the admin. Drag it back to its camera's channel
+when done. Only admins may move anybody; a phone can't enter Tech by itself.
+
+- The backpack's status page says **Tech channel** while it's there, and its ready check warns.
+- A backpack stays in Tech over a reconnect or a voiced restart (backpacks may enter Tech; voiced never
+  moves itself). A phone that reconnects lands in Crew instead.
+- A deploy leaves it there too (`mumble-crew check` counts any known channel as fine). Only a deploy
+  that changes channels, accounts or ACLs restarts the server and puts everybody back home.
+- A director in Tech is out of Crew: they don't hear the cameras until they go back. For longer
+  troubleshooting during an event, use a separate admin account (in `mumble__admins` with a password in
+  `credentials.mumble`), which starts in Tech.
 
 ## Connect
 

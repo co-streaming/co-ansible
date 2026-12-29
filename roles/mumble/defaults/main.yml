@@ -12,6 +12,12 @@ mumble__passwords: "{{ (credentials | default({})).mumble | default([]) | items2
 # Accounts in the Crew channel: they hear every camera, and talk to all of them or whisper to one.
 mumble__directors: [director]
 
+# Troubleshooting: admins may move anybody (a backpack, a phone) to the channel Tech and back, and
+# talk to them there alone: Tech is linked to nothing, so Crew and the cameras don't hear it. A
+# director can be one; an account that is only an admin needs a password in credentials.mumble and
+# starts in Tech.
+mumble__admins: [director]
+
 # Backpack accounts: {account: backpack in cobol_mgmt__backpacks}, the account named like the backpack. Their passwords need no vault entry:
 # both ends derive them from the management tunnel's wg-m0 keys (cobol_wg_secret, label `talkback`,
 # broadcast-over-lte ADR 0008). An entry in credentials.mumble wins.

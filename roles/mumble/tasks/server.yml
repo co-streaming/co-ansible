@@ -34,7 +34,7 @@
     quiet: true
   vars:
     _mumble_accounts: >-
-      {{ mumble__directors
+      {{ mumble__directors + mumble__admins
          + (mumble__cameras | map(attribute='phones', default=[]) | flatten)
          + (mumble__cameras | map(attribute='backpacks', default=[]) | flatten) }}
     _mumble_missing: "{{ _mumble_accounts | reject('in', _mumble_passwords.keys() | list) | list }}"
@@ -143,6 +143,7 @@
   vars: &crew
     _mumble_crew:
       directors: "{{ mumble__directors }}"
+      admins: "{{ mumble__admins }}"
       cameras: "{{ mumble__cameras }}"
       passwords: "{{ _mumble_passwords }}"
   register: _mumble_check
