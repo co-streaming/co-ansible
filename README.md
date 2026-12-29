@@ -38,7 +38,8 @@ The ČO backpacks ([broadcast-over-lte](https://github.com/co-streaming/broadcas
 to `https://HOST/prometheus/api/v1/write` (basic auth, no SSO) and buffer on disk while offline.
 Prometheus runs with the remote-write receiver and accepts samples up to `telemetry__out_of_order_window` (1h) late.
 The write endpoint is only exposed once `telemetry__remote_write_users` (`{user: bcrypt hash}`, from
-`caddy hash-password`) is set in the vault. Dashboard: "ČO backpack".
+`caddy hash-password`) is set in the vault. Dashboards: "ČO backpack" (streams) and "ČO backpack: system" (node_exporter:
+thermals and fan, throttling, CPU, memory/CMA, network, microSD, USB-PD input, clock).
 
 ### Stream debugging
 
@@ -139,5 +140,5 @@ The csc admin (`csc.csos.josefkolar.cz`) is different: any signed-in account get
 | Stream slots | `roles/stream_proxy/templates/mediamtx.yml` |
 | Reverse proxy routes | `roles/web_proxy/templates/Caddyfile.j2` |
 | Monitoring targets | `roles/telemetry/tasks/main.yml` |
-| Grafana dashboards | `roles/telemetry/files/mediamtx-dashboard.json` |
+| Grafana dashboards | `roles/telemetry/templates/mediamtx-dashboard.json`, `roles/telemetry/files/dashboards/` |
 | Playbook entry point | `playbooks/setup.yml` |

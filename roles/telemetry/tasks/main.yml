@@ -152,13 +152,17 @@
   become: true
 
 # copied as is: Grafana's ${...} and Prometheus {{ $labels }} must not go through Jinja
-- name: Deploy backpack dashboard
+# backpack.json: streams (streamd, SRTLA); backpack-node.json: the backpack itself (node_exporter)
+- name: Deploy backpack dashboards
   copy:
-    src: dashboards/backpack.json
-    dest: /var/lib/grafana/dashboards/backpack.json
+    src: "dashboards/{{ item }}"
+    dest: "/var/lib/grafana/dashboards/{{ item }}"
     owner: grafana
     group: grafana
     mode: '0644'
+  loop:
+    - backpack.json
+    - backpack-node.json
   become: true
 
 - name: Install Node Exporter
