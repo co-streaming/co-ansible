@@ -1,0 +1,15 @@
+{#- The event's profile before merging, for the hub dashboard's "where to change it" (broadcast-over-lte
+    ADR 0009): which file and which section (`all` or the backpack's own) sets a value. Without the
+    Wi-Fi networks: the dashboard's viewers read it. -#}
+{%- set p = cobol_mgmt__profile -%}
+{%- set ns = namespace(bps={}) -%}
+{%- for name, section in (p.backpacks | default({}) or {}).items() -%}
+{%- set ns.bps = ns.bps | combine({name: ((section or {}) | dict2items | rejectattr('key', 'equalto', 'wifi') | items2dict)}) -%}
+{%- endfor -%}
+{{ {
+  'event': cobol_mgmt__event,
+  'file': 'inventory/cobol-profiles/' ~ cobol_mgmt__event ~ '.yml',
+  'name': p.name | default(cobol_mgmt__event),
+  'all': ((p.all | default({}) or {}) | dict2items | rejectattr('key', 'equalto', 'wifi') | items2dict),
+  'backpacks': ns.bps,
+} | to_nice_json }}

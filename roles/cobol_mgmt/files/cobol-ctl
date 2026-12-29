@@ -1,29 +1,88 @@
 #!/usr/bin/env python3
 """cobol-ctl: the backpacks from the hub (broadcast-over-lte #45, #134), over the management network.
 
-  cobol-ctl list                              every backpack: reachable, state, event
-  cobol-ctl status   <bp>                     state, input, bitrate, links, temperature
+  cobol-ctl list                              every backpack: state, ready, links, bitrate, temperature, event
+  cobol-ctl status   <bp>                     state, ready, links, temperature, and every input
+  cobol-ctl inputs   <bp>                     every input: state, studio slot, bitrate, frames in
+  cobol-ctl ready    <bp>                     the "ready to start?" checks, with what to do
+  cobol-ctl preview  <bp> [input] [file.jpg]  the input's picture (default hdmi): in the terminal if it shows
+                                              images (iTerm2, WezTerm, VS Code; also through ssh and tmux),
+                                              else saved, with the scp command to fetch it
+  cobol-ctl tunnels  <bp>                     the management tunnels from the hub's side: per modem, handshake,
+                                              traffic, which one routes now
+  cobol-ctl slots                             the backpacks' paths on the hub (cobol01/1 hdmi, /2-3 cam2-3,
+                                              /4-5 usb1-2): publishing, bitrate, readers
+  cobol-ctl all <command> [args…]             a command on every backpack, e.g. `all set delay safe`,
+                                              `all stream start`, `all ssh uptime` (stop / reboot ask first)
   cobol-ctl settings <bp>                     the operator's settings with their source
   cobol-ctl layers   <bp>                     hub profile, overrides, effective (admin)
   cobol-ctl set      <bp> <key> <value>       an override: delay low|balanced|safe, resolution 1080p|720p,
                                               input.hdmi on|off, mute.cam2 on|off, bitrate.hdmi low|medium|high,
-                                              hotspot on|off, or any allowlisted STREAMD_* variable (admin)
+                                              wifi hotspot|uplink|auto, or any allowlisted STREAMD_* variable (admin)
   cobol-ctl reset    <bp> [key]               clear one override, or all of them
   cobol-ctl stream   <bp> start|stop|restart
   cobol-ctl service  <bp> <unit> start|stop|restart
   cobol-ctl reboot   <bp>
   cobol-ctl log      <bp>                     the stream's recent journal
+  cobol-ctl ssh      <bp> [command…]          ssh to the backpack (cobol@10.99.10.N, MPTCP); with your key:
+                                              log in to the hub with `ssh -A`
 
-<bp> is a name (cobol01), an index (1) or a management IP. Backpacks and their tokens:
-/etc/cobol-ctl/backpacks.json (root only, from co-ansible). Changes need the backpack's token;
-backpackd takes admin requests only from the management network.
+  Wi-Fi networks the backpacks join as an uplink (#28; whether the radio is a hotspot or an uplink:
+  `set <bp> wifi hotspot|uplink|auto`):
+  cobol-ctl wifi                              every network the hub hands out, and where it comes from
+  cobol-ctl wifi add <ssid> [psk|--open]      a network for every backpack (no psk: asked for, kept out of
+                                              the shell history)
+  cobol-ctl wifi del <ssid>                   remove one added here
+  cobol-ctl wifi <bp>                         what that backpack knows, and which one it's on
+  cobol-ctl wifi <bp> scan                    networks in range of it (not while its Wi-Fi is the hotspot)
+  cobol-ctl wifi <bp> add <ssid> [psk|--open] add on that backpack, as its operator would (reaches the others too)
+  cobol-ctl wifi <bp> forget <ssid>           forget one its operator added
+  cobol-ctl wifi-sync                         pull the operators' networks, rebuild every hub profile
+                                              (the cobol-wifi-sync timer runs it every 2 minutes)
+
+The backpack may come first too: `cobol-ctl cobol01 ssh`, `cobol-ctl 1 status`.
+<bp> is a name (cobol01), an index (1) or a management IP. Backpacks: /etc/cobol-ctl/backpacks.json
+(root only, from co-ansible). Changes need a token: the hub's, derived from the management tunnel's
+WireGuard keys (the hub's wg-m0 private key, the backpack's wg-m0 public key: the backpack derives the
+same, broadcast-over-lte ADR 0008), or a stored one (the operator's, as a fallback). backpackd takes
+admin requests only from the management network.
 """
+import base64
+import concurrent.futures
+import getpass
 import json
+import os
+import re
+import shutil
+import socket
+import subprocess
 import sys
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 CONF = "/etc/cobol-ctl/backpacks.json"
+# hub profiles as Ansible writes them, and as served (with the collected Wi-Fi networks)
+PROFILES_BASE = "/etc/cobol-profiles"
+PROFILES_SERVED = "/srv/cobol-profiles"
+# the last list pulled from each backpack: an unreachable one keeps its networks in the profiles
+WIFI_CACHE = "/var/lib/cobol-ctl/wifi"
+# networks added on the hub with `cobol-ctl wifi add` (a source next to the backpacks' lists)
+WIFI_HUB = "_hub"
+SSH_USER = "cobol"
+HUB_WG_KEY = "/etc/wireguard/cobol-hub-wg-m0.key"
+COMMANDS = {"list", "status", "inputs", "ready", "preview", "tunnels", "slots", "all", "settings", "layers",
+            "set", "reset", "stream", "service", "reboot", "log", "ssh", "wifi", "wifi-sync",
+            "help", "-h", "--help"}
+# commands that make sense once per backpack under `all`
+PER_BACKPACK = {"status", "inputs", "ready", "preview", "tunnels", "settings", "layers", "set", "reset",
+                "stream", "service", "reboot", "log", "ssh", "wifi"}
+MEDIAMTX_METRICS = "http://localhost:9998/metrics"
+# ADR 0008 (broadcast-over-lte): a backpack's inputs are on <name>/1 … <name>/5, in this order
+FIXED_INPUTS = ["hdmi", "cam2", "cam3", "usb1", "usb2"]
+# set by `all`: no exec, no prompts that would repeat per backpack
+ALL_MODE = False
 YES = {"on", "true", "yes", "1"}
 NO = {"off", "false", "no", "0"}
 
@@ -49,21 +108,55 @@ def pick(arg):
     die(f"no backpack {arg!r} (known: {', '.join(bps) or 'none'})")
 
 
-def call(b, method, path, body=None, timeout=10):
-    req = urllib.request.Request(f"http://{b['ip']}{path}", method=method)
-    if b.get("token"):
-        req.add_header("Authorization", f"Bearer {b['token']}")
-    data = None
-    if body is not None:
-        data = json.dumps(body).encode()
-        req.add_header("Content-Type", "application/json")
+def derived_token(b):
+    """The hub's token for a backpack: X25519(hub wg-m0 private key, backpack wg-m0 public key) +
+    HKDF-SHA256, label `control` (the same as co-ansible's / broadcast-over-lte's cobol_wg_secret)."""
+    if not b.get("pubkey"):
+        return ""
     try:
-        with urllib.request.urlopen(req, data=data, timeout=timeout) as r:
-            return r.status, r.read().decode()
-    except urllib.error.HTTPError as e:
-        return e.code, e.read().decode()
-    except (urllib.error.URLError, OSError) as e:
-        die(f"{b['ip']}: {getattr(e, 'reason', e)}")
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
+        from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+        with open(HUB_WG_KEY) as f:
+            priv = X25519PrivateKey.from_private_bytes(base64.b64decode(f.read().strip()))
+        shared = priv.exchange(X25519PublicKey.from_public_bytes(base64.b64decode(b["pubkey"])))
+    except (ImportError, OSError, ValueError):
+        return ""
+    return HKDF(algorithm=hashes.SHA256(), length=16, salt=b"cobol-hub-v1", info=b"control").derive(shared).hex()
+
+
+def tokens(b):
+    """The tokens to try, the derived one first (a backpack not yet deployed with it: the stored one)."""
+    out = []
+    for t in (derived_token(b), b.get("token") or ""):
+        if t and t not in out:
+            out.append(t)
+    return out
+
+
+def call(b, method, path, body=None, timeout=10, quiet=False):
+    """(status, body); unreachable: dies, or (0, the reason) when quiet."""
+    data = None if body is None else json.dumps(body).encode()
+    candidates = tokens(b) or [""]
+    for i, t in enumerate(candidates):
+        req = urllib.request.Request(f"http://{b['ip']}{path}", method=method)
+        if t:
+            req.add_header("Authorization", f"Bearer {t}")
+        if data is not None:
+            req.add_header("Content-Type", "application/json")
+        try:
+            with urllib.request.urlopen(req, data=data, timeout=timeout) as r:
+                return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            if e.code == 401 and i + 1 < len(candidates):
+                continue
+            return e.code, e.read().decode()
+        except (urllib.error.URLError, OSError) as e:
+            if quiet:
+                return 0, str(getattr(e, "reason", e))
+            die(f"{b['ip']}: {getattr(e, 'reason', e)}")
+    return 401, "wrong or missing token"
 
 
 def ok(status, text):
@@ -74,7 +167,9 @@ def ok(status, text):
 
 def value_of(key, v):
     kind = key.split(".")[0]
-    if kind in ("input", "mute", "hotspot"):
+    if key in ("hotspot", "wifi") and v.lower() in ("hotspot", "uplink", "auto"):
+        return v.lower()
+    if kind in ("input", "mute", "hotspot", "wifi"):
         if v.lower() in YES:
             return True
         if v.lower() in NO:
@@ -83,30 +178,251 @@ def value_of(key, v):
     return v
 
 
+def fetch(b, path, timeout=3):
+    """GET JSON without dying: None if unreachable."""
+    try:
+        req = urllib.request.Request(f"http://{b['ip']}{path}")
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.load(r)
+    except Exception:  # noqa: BLE001 (any failure = unreachable)
+        return None
+
+
+def ago(seconds):
+    s = int(seconds)
+    for unit, n in (("d", 86400), ("h", 3600), ("min", 60)):
+        if s >= n:
+            return f"{s // n} {unit}"
+    return f"{s} s"
+
+
+def hub_address():
+    """How the person reached this hub (for an scp they can paste)."""
+    conn = os.environ.get("SSH_CONNECTION", "").split()
+    return conn[2] if len(conn) >= 3 else socket.getfqdn()
+
+
+def mbps(bps):
+    return f"{(bps or 0) / 1e6:.1f}"
+
+
 def cmd_list():
-    for name, b in backpacks().items():
-        try:
-            req = urllib.request.Request(f"http://{b['ip']}/api/status")
-            with urllib.request.urlopen(req, timeout=3) as r:
-                s = json.load(r)
-            st = s.get("state", "?")
-        except Exception as e:  # noqa: BLE001 (any failure = unreachable)
-            st = f"unreachable ({getattr(e, 'reason', e)})"
-        print(f"{name:10} {b['ip']:14} {st}")
+    bps = backpacks()
+
+    def one(item):
+        name, b = item
+        return name, b, fetch(b, "/api/status"), fetch(b, "/api/settings")
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
+        rows = list(ex.map(one, bps.items()))
+    print(f"{'':10} {'ip':12} {'state':12} {'ready':6} {'links':5} {'Mbps':>5} {'on air':6} {'°C':>3}  event")
+    for name, b, s, v in rows:
+        if s is None:
+            print(f"{name:10} {b['ip']:12} unreachable")
+            continue
+        links = s.get("links") or []
+        up = sum(1 for x in links if x.get("up"))
+        cams = [s] + (s.get("inputs") or [])
+        on_air = sum(1 for c in cams if c.get("state") == "on_air")
+        event = (v or {}).get("event") or "-"
+        print(f"{name:10} {b['ip']:12} {s.get('state', '?'):12} {s.get('ready') or '-':6} {up}/{len(links):<3} "
+              f"{mbps(s.get('bitrate_bps')):>5} {on_air}/{len(cams):<4} {round(s.get('temp_c') or 0):>3}  {event}")
+
+
+def input_rows(s):
+    """HDMI from the main status, then every other input (broadcast-over-lte #132)."""
+    live = s.get("live") or {}
+    hdmi = {"name": "hdmi", "state": s.get("state"), "bitrate_bps": s.get("bitrate_bps"), "slot": s.get("slot"),
+            "in_fps": (s.get("stream") or {}).get("in_fps"), "kind": "HDMI", "detail": s.get("input") or ""}
+    rows = [hdmi]
+    for c in s.get("inputs") or []:
+        notes = []
+        if c.get("held_for_primary"):
+            notes.append("held")
+        row = {**c, "kind": "USB" if c.get("usb") else "phone"}
+        if c.get("idle"):
+            # no source, output off: nothing goes to the hub (the bitrate is only the encoder's setting)
+            row.update(state="idle", bitrate_bps=0)
+            notes.append("no camera: nothing sent" if c.get("usb") else "no phone: nothing sent")
+        rows.append({**row, "detail": ", ".join(notes)})
+    for r in rows:
+        if (live.get(r["name"]) or {}).get("enabled") is False:
+            r["state"] = "switched_off"
+    return rows
+
+
+def print_inputs(s):
+    print(f"  {'input':8} {'kind':6} {'state':13} {'slot':9} {'Mbps':>5} {'fps in':>6}  notes")
+    for r in input_rows(s):
+        slot = r.get("slot") or "-"
+        fps = r.get("in_fps")
+        print(f"  {r['name']:8} {r['kind']:6} {r.get('state') or '?':13} {slot:9} {mbps(r.get('bitrate_bps')):>5} "
+              f"{'-' if fps is None else round(fps):>6}  {r.get('detail') or ''}")
 
 
 def cmd_status(b):
     _, t = call(b, "GET", "/api/status")
     s = json.loads(t)
-    links = [l for l in s.get("links", []) if l.get("up")]
-    print(f"state     {s.get('state')}  ({s.get('service')})")
-    print(f"input     {s.get('input') or '-'}")
-    print(f"bitrate   {(s.get('bitrate_bps') or 0) / 1e6:.1f} Mbps, {int(s.get('output_height') or 0) or '-'}p, "
-          f"rtt {round(s.get('srt_rtt_ms') or 0)} ms")
-    print(f"links     {len(links)} up: " + ", ".join(f"{l.get('iface')} {l.get('rtt_ms', '-')} ms" for l in links))
+    links = [x for x in s.get("links", []) if x.get("up")]
+    print(f"state     {s.get('state')}  ({s.get('service')}), ready: {s.get('ready') or '-'}")
+    print(f"out       {mbps(s.get('bitrate_bps'))} Mbps, {int(s.get('output_height') or 0) or '-'}p, "
+          f"rtt {round(s.get('srt_rtt_ms') or 0)} ms, delay {s.get('latency_preset') or s.get('srt_latency_ms')}")
+    up = ", ".join(f"{x.get('iface')} {round(x.get('rtt_ms') or 0)} ms" for x in links)
+    print(f"links     {len(links)} up: {up}")
     print(f"temp      {round(s.get('temp_c') or 0)} °C")
-    if s.get("live"):
-        print("live      " + json.dumps(s["live"]))
+    print("inputs")
+    print_inputs(s)
+
+
+def cmd_inputs(b):
+    _, t = call(b, "GET", "/api/status")
+    print_inputs(json.loads(t))
+
+
+def cmd_ready(b):
+    _, t = call(b, "GET", "/api/status")
+    s = json.loads(t)
+    mark = {"ok": "ok  ", "info": "i   ", "warn": "WARN", "block": "STOP"}
+    print(f"ready: {s.get('ready') or '-'}")
+    for c in s.get("preflight") or []:
+        print(f"  {mark.get(c.get('level'), c.get('level')):4} {c.get('text')}")
+        if c.get("fix") and c.get("level") != "ok":
+            print(f"       → {c['fix']}")
+
+
+def inline_images():
+    """Whether the terminal shows images sent as iTerm2's inline-image escape (works over ssh).
+    COBOL_CTL_IMAGES=iterm|none overrides the guess."""
+    force = os.environ.get("COBOL_CTL_IMAGES", "").lower()
+    if force:
+        return force == "iterm"
+    if not sys.stdout.isatty():
+        return False
+    # LC_TERMINAL is forwarded by ssh (SendEnv LC_* / AcceptEnv LC_*); TERM_PROGRAM only locally
+    return os.environ.get("LC_TERMINAL") == "iTerm2" or os.environ.get("TERM_PROGRAM") in (
+        "iTerm.app", "WezTerm", "vscode", "WarpTerminal", "Tabby")
+
+
+def cmd_preview(name, b, rest):
+    inp = rest[0] if rest else "hdmi"
+    path = "/api/preview.jpg" if inp == "hdmi" else f"/api/preview/{urllib.parse.quote(inp)}.jpg"
+    req = urllib.request.Request(f"http://{b['ip']}{path}")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            jpg = r.read()
+    except urllib.error.HTTPError as e:
+        die(f"{inp}: no preview (HTTP {e.code}: no picture on it, or no such input; cobol-ctl inputs {name})")
+    except (urllib.error.URLError, OSError) as e:
+        die(f"{b['ip']}: {getattr(e, 'reason', e)}")
+    if len(rest) > 1 or ALL_MODE or not inline_images():
+        dest = rest[1] if len(rest) > 1 else f"/tmp/cobol-{name}-{inp}.jpg"
+        with open(dest, "wb") as f:
+            f.write(jpg)
+        print(f"{dest}  ({len(jpg) // 1024} kB)")
+        if len(rest) <= 1:
+            print(f"  fetch: scp root@{hub_address()}:{dest} .   "
+                  "(or use iTerm2 / WezTerm: shown right here; COBOL_CTL_IMAGES=iterm to force)")
+        return
+    seq = (f"\033]1337;File=inline=1;size={len(jpg)};width=60;preserveAspectRatio=1:"
+           f"{base64.b64encode(jpg).decode()}\a")
+    if os.environ.get("TMUX"):
+        # tmux passes it on only wrapped (and with `set -g allow-passthrough on`)
+        seq = "\033Ptmux;" + seq.replace("\033", "\033\033") + "\033\\"
+    sys.stdout.write(seq + "\n")
+    sys.stdout.flush()
+    print(f"{name} {inp}")
+
+
+def cmd_tunnels(name, b):
+    """The hub's side of the backpack's tunnels (one per modem), plus the backpack's uplink per
+    tunnel when it answers."""
+    ip = b["ip"].split(":")[0]
+    try:
+        dump = subprocess.run(["wg", "show", "all", "dump"], capture_output=True, text=True, check=True).stdout
+        route = subprocess.run(["ip", "-o", "route", "get", ip], capture_output=True, text=True).stdout
+    except (OSError, subprocess.CalledProcessError) as e:
+        die(f"wg: {e} (run on the hub, as root)")
+    m = re.search(r" dev (\S+)", route)
+    via = m.group(1) if m else None
+    uplinks = {t.get("dev"): t.get("uplink") for t in ((fetch(b, "/api/status") or {}).get("tunnels") or [])}
+    now = time.time()
+    found = False
+    print(f"  {'tunnel':7} {'uplink':12} {'endpoint':22} {'handshake':>9} {'rx MB':>8} {'tx MB':>8}")
+    for line in dump.splitlines():
+        f = line.split("\t")
+        # peer lines: iface pubkey psk endpoint allowed-ips handshake rx tx keepalive
+        if len(f) != 9 or not f[0].startswith("wg-m") or f"{ip}/32" not in f[4].split(","):
+            continue
+        found = True
+        hs = int(f[5])
+        age = ago(now - hs) if hs else "never"
+        print(f"  {f[0]:7} {uplinks.get(f[0]) or '?':12} {f[3]:22} {age:>9} {int(f[6]) / 1e6:>8.1f} "
+              f"{int(f[7]) / 1e6:>8.1f}{'  ← route' if f[0] == via else ''}")
+    if not found:
+        die(f"no tunnel peer for {ip} on this hub")
+
+
+def mediamtx_paths():
+    """{path: (ready, inbound bytes, readers)} from mediamtx's metrics."""
+    try:
+        with urllib.request.urlopen(MEDIAMTX_METRICS, timeout=3) as r:
+            text = r.read().decode()
+    except (urllib.error.URLError, OSError) as e:
+        die(f"mediamtx metrics {MEDIAMTX_METRICS}: {getattr(e, 'reason', e)}")
+    out = {}
+    for line in text.splitlines():
+        m = re.match(r'^(paths|paths_inbound_bytes|paths_bytes_received|paths_readers)\{name="([^"]+)"[^}]*'
+                     r'state="(\w+)"[^}]*\} (\S+)', line)
+        if not m:
+            continue
+        metric, name, state, v = m.groups()
+        ready, inb, readers = out.get(name, (False, 0.0, 0))
+        if metric == "paths":
+            ready = state == "ready"
+        elif metric in ("paths_inbound_bytes", "paths_bytes_received"):
+            inb = max(inb, float(v))
+        else:
+            readers += int(float(v))
+        out[name] = (ready, inb, readers)
+    return out
+
+
+def cmd_slots():
+    a = mediamtx_paths()
+    time.sleep(1)
+    z = mediamtx_paths()
+    owner = {f"{name}/{i + 1}": inp for name in backpacks() for i, inp in enumerate(FIXED_INPUTS)}
+    names = [n for n in owner if n in z]
+    if not names:
+        die("no backpack paths on this hub's mediamtx (co-ansible stream_proxy: cobol01/1 …)")
+    print(f"  {'path':11} {'input':6} {'state':10} {'Mbps':>5} {'readers':>7}")
+    for n in names:
+        ready, inb, readers = z[n]
+        rate = max(0.0, inb - a.get(n, (False, inb, 0))[1]) * 8
+        print(f"  {n:11} {owner[n]:6} {'PUBLISHING' if ready else 'free':10} {mbps(rate):>5} {readers:>7}")
+
+
+def cmd_all(rest):
+    global ALL_MODE
+    if not rest or rest[0] not in PER_BACKPACK:
+        die(f"all <command>: one of {', '.join(sorted(PER_BACKPACK))}", 2)
+    if rest[0] == "ssh" and len(rest) < 2:
+        die("all ssh <command>: an interactive shell on every backpack makes no sense", 2)
+    risky = rest[0] == "reboot" or (rest[0] == "stream" and rest[1:2] in (["stop"], ["restart"]))
+    if risky and input(f"{' '.join(rest)} on EVERY backpack? type yes: ").strip() != "yes":
+        die("not done")
+    ALL_MODE = True
+    failed = []
+    for name in backpacks():
+        print(f"== {name}")
+        sys.stdout.flush()
+        try:
+            main([rest[0], name, *rest[1:]])
+        except SystemExit as e:
+            if e.code:
+                failed.append(name)
+    if failed:
+        die(f"failed on: {', '.join(failed)}")
 
 
 def cmd_settings(b):
@@ -120,17 +436,227 @@ def cmd_settings(b):
         print(f"  {i['key']:16} {str(i['value']):10} {i['source']}")
 
 
+def write_atomic(path, text, mode):
+    tmp = f"{path}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "w") as f:
+        f.write(text)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def collected():
+    """{ssid: (psk, backpack)} from the cached lists; the newest pull wins for an SSID."""
+    out = {}
+    try:
+        files = sorted(
+            (os.path.join(WIFI_CACHE, f) for f in os.listdir(WIFI_CACHE) if f.endswith(".json")),
+            key=os.path.getmtime,
+        )
+    except FileNotFoundError:
+        return out
+    for path in files:
+        try:
+            with open(path) as f:
+                nets = json.load(f)
+        except (OSError, ValueError):
+            continue
+        for n in nets:
+            if isinstance(n, dict) and n.get("ssid"):
+                out[n["ssid"]] = (n.get("psk", ""), os.path.basename(path)[: -len(".json")])
+    return out
+
+
+def merged(profile, nets):
+    """The profile with the collected networks after its own (the event's win for an SSID)."""
+    own = list(profile.get("wifi") or [])
+    have = {n.get("ssid") for n in own}
+    extra = [{"ssid": s, "psk": p} for s, (p, _) in sorted(nets.items()) if s not in have]
+    if not own and not extra:
+        return profile
+    return {**profile, "wifi": own + extra}
+
+
+def cmd_wifi_sync(verbose=True):
+    """Pull every backpack's operator networks, rebuild the served profiles."""
+    os.makedirs(WIFI_CACHE, mode=0o700, exist_ok=True)
+    for name, b in backpacks().items():
+        if not tokens(b):
+            continue
+        status, text = call(b, "GET", "/api/admin/wifi", timeout=5, quiet=True)
+        try:
+            if status != 200:
+                raise ValueError(f"HTTP {status}: {text.strip()[:80]}" if status else text)
+            nets = json.loads(text)
+        except ValueError as e:  # unreachable / older backpackd / a refused token: keep the cache
+            if verbose or status == 401:
+                print(f"{name}: {e}; keeping its last list")
+            continue
+        path = os.path.join(WIFI_CACHE, f"{name}.json")
+        text = json.dumps(nets, indent=2, sort_keys=True)
+        try:
+            with open(path) as f:
+                same = f.read() == text
+        except OSError:
+            same = False
+        if not same:
+            write_atomic(path, text, 0o600)
+            if verbose:
+                print(f"{name}: {len(nets)} network(s)")
+    nets = collected()
+    try:
+        bases = sorted(f for f in os.listdir(PROFILES_BASE) if f.endswith(".json"))
+    except FileNotFoundError:
+        die(f"{PROFILES_BASE}: no hub profiles (deployed by co-ansible cobol_mgmt)")
+    for f in bases:
+        with open(os.path.join(PROFILES_BASE, f)) as fh:
+            profile = json.load(fh)
+        text = json.dumps(merged(profile, nets), indent=4, sort_keys=True) + "\n"
+        dest = os.path.join(PROFILES_SERVED, f)
+        try:
+            with open(dest) as fh:
+                if fh.read() == text:
+                    continue
+        except OSError:
+            pass
+        # served to the backpacks by a DynamicUser http.server, on the tunnels only
+        write_atomic(dest, text, 0o644)
+        if verbose:
+            print(f"{f}: updated")
+
+
+def hub_list():
+    try:
+        with open(os.path.join(WIFI_CACHE, f"{WIFI_HUB}.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def network_args(rest):
+    """<ssid> [psk|--open] → {"ssid", "psk"}; no psk: asked for (not in the shell history)."""
+    if not rest:
+        die("which network? <ssid> [psk|--open]", 2)
+    ssid = rest[0]
+    if len(rest) > 1:
+        psk = "" if rest[1] == "--open" else rest[1]
+    else:
+        psk = getpass.getpass(f"password for {ssid!r} (empty = open): ")
+    if not 1 <= len(ssid.encode()) <= 32:
+        die("the network name is 1–32 bytes")
+    hexkey = len(psk) == 64 and all(c in "0123456789abcdefABCDEF" for c in psk)
+    if psk and not (8 <= len(psk) <= 63 or hexkey):
+        die("the password is 8–63 characters (or --open)")
+    return {"ssid": ssid, "psk": psk}
+
+
+def cmd_wifi(rest):
+    if rest and rest[0] == "add":
+        n = network_args(rest[1:])
+        os.makedirs(WIFI_CACHE, mode=0o700, exist_ok=True)
+        nets = [x for x in hub_list() if x.get("ssid") != n["ssid"]] + [n]
+        write_atomic(os.path.join(WIFI_CACHE, f"{WIFI_HUB}.json"), json.dumps(nets, indent=2), 0o600)
+        print(f"{n['ssid']}: added for every backpack")
+        return cmd_wifi_sync(verbose=False)
+    if rest and rest[0] in ("del", "rm", "remove"):
+        if len(rest) != 2:
+            die("wifi del <ssid>", 2)
+        ssid = rest[1]
+        nets = hub_list()
+        if not any(x.get("ssid") == ssid for x in nets):
+            src = collected().get(ssid)
+            if src:
+                die(f"{ssid!r} was added on {src[1]}: cobol-ctl wifi {src[1]} forget {ssid!r}")
+            die(f"no network {ssid!r} added here (an event's: edit the event profile)")
+        write_atomic(
+            os.path.join(WIFI_CACHE, f"{WIFI_HUB}.json"),
+            json.dumps([x for x in nets if x.get("ssid") != ssid], indent=2),
+            0o600,
+        )
+        print(f"{ssid}: removed")
+        return cmd_wifi_sync(verbose=False)
+    if rest:
+        _, b = pick(rest[0])
+        return cmd_wifi_backpack(b, rest[1:])
+    nets = collected()
+    if not nets:
+        print("no networks added on the backpacks or here (the event's are in its profile)")
+    for s, (p, src) in sorted(nets.items()):
+        print(f"  {s:32} {'open' if not p else 'WPA2':5} {'added here' if src == WIFI_HUB else 'from ' + src}")
+
+
+def cmd_wifi_backpack(b, rest):
+    if not rest:
+        _, t = call(b, "GET", "/api/wifi")
+        v = json.loads(t)
+        print(f"radio: {'hotspot' if v.get('hotspot') else 'client (uplink)'}")
+        src = {"hub": "hub profile", "operator": "added by the operator", "board": "Ansible"}
+        for n in v.get("networks", []):
+            print(f"  {'*' if n.get('active') else ' '} {n['ssid']:32} {src.get(n['source'], n['source'])}")
+        return None
+    if rest[0] == "scan":
+        status, t = call(b, "GET", "/api/wifi/scan", timeout=30)
+        if status >= 400:
+            return ok(status, t)
+        for n in json.loads(t):
+            print(f"  {n['ssid']:32} {n['signal']:3} %  ch {n['chan']:<3} {'' if n['secured'] else 'open'}")
+        return None
+    if rest[0] == "add":
+        return ok(*call(b, "POST", "/api/wifi", network_args(rest[1:]), timeout=30))
+    if rest[0] in ("forget", "del", "rm") and len(rest) == 2:
+        return ok(*call(b, "DELETE", "/api/wifi/" + urllib.parse.quote(rest[1], safe=""), timeout=30))
+    die("wifi <bp> [scan | add <ssid> [psk] | forget <ssid>]", 2)
+
+
+def cmd_ssh(b, rest):
+    host = b["ip"].split(":")[0]
+    # the backpacks take the people's keys (broadcast-over-lte role users), not the hub's own
+    home_keys = [k for k in ("id_ed25519", "id_ecdsa", "id_rsa") if os.path.exists(os.path.expanduser(f"~/.ssh/{k}"))]
+    if not os.environ.get("SSH_AUTH_SOCK") and not home_keys:
+        print("cobol-ctl: no SSH agent here: log in to the hub with `ssh -A`, or from your machine: "
+              f"ssh -J <you>@<hub> {SSH_USER}@{host}", file=sys.stderr)
+    # under `all`: no password prompts, one after another
+    argv = ["ssh", *(["-o", "BatchMode=yes"] if ALL_MODE else []), f"{SSH_USER}@{host}", *rest]
+    # the tunnels are MPTCP subflows: a session survives one modem dropping
+    if shutil.which("mptcpize"):
+        argv = ["mptcpize", "run", *argv]
+    if ALL_MODE:
+        sys.exit(subprocess.run(argv).returncode)
+    os.execvp(argv[0], argv)
+
+
 def main(a):
     if not a or a[0] in ("-h", "--help", "help"):
         print(__doc__.strip())
         return
+    # `cobol-ctl cobol01 ssh` = `cobol-ctl ssh cobol01`
+    if a[0] not in COMMANDS and len(a) >= 2 and a[1] in COMMANDS:
+        a = [a[1], a[0], *a[2:]]
     c = a[0]
     if c == "list":
         return cmd_list()
+    if c == "wifi":
+        return cmd_wifi(a[1:])
+    if c == "wifi-sync":
+        return cmd_wifi_sync(verbose="-q" not in a)
+    if c == "slots":
+        return cmd_slots()
+    if c == "all":
+        return cmd_all(a[1:])
     if len(a) < 2:
         die(f"{c}: which backpack?", 2)
     name, b = pick(a[1])
     rest = a[2:]
+    if c == "ssh":
+        return cmd_ssh(b, rest)
+    if c == "inputs":
+        return cmd_inputs(b)
+    if c == "ready":
+        return cmd_ready(b)
+    if c == "preview":
+        return cmd_preview(name, b, rest)
+    if c == "tunnels":
+        return cmd_tunnels(name, b)
     if c == "status":
         return cmd_status(b)
     if c == "settings":
@@ -141,6 +667,8 @@ def main(a):
         return ok(*call(b, "GET", "/api/log"))
     if c == "set" and len(rest) == 2:
         key, v = rest
+        # the page calls it Wi-Fi; backpackd's key is still `hotspot`
+        key = "hotspot" if key == "wifi" else key
         if key.startswith("STREAMD_"):
             return ok(*call(b, "POST", "/api/admin/env", {"key": key, "value": v}, timeout=30))
         return ok(*call(b, "POST", "/api/settings", {"key": key, "value": value_of(key, v)}, timeout=30))
