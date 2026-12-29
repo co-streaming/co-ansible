@@ -44,7 +44,7 @@
           "uid": "${datasource}"
         },
         "query": {
-          "query": "label_values(node_uname_info, backpack)",
+          "query": "label_values(up{job=\"node\"}, backpack)",
           "refId": "Q"
         },
         "refresh": 2,
