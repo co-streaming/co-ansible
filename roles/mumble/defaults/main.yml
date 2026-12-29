@@ -12,18 +12,18 @@ mumble__passwords: "{{ (credentials | default({})).mumble | default([]) | items2
 # Accounts in the Crew channel: they hear every camera, and talk to all of them or whisper to one.
 mumble__directors: [director]
 
-# Backpack accounts: {account: backpack in cobol_mgmt__backpacks}. Their passwords need no vault entry:
+# Backpack accounts: {account: backpack in cobol_mgmt__backpacks}, the account named like the backpack. Their passwords need no vault entry:
 # both ends derive them from the management tunnel's wg-m0 keys (cobol_wg_secret, label `talkback`,
 # broadcast-over-lte ADR 0008). An entry in credentials.mumble wins.
 mumble__backpack_accounts:
-  cam1-pack: cobol01
+  cobol01: cobol01
 
 # One channel per camera (Crew/<name>). An account can enter only its own camera's channel, hears
 # only the director and is heard only by the director. Phone and backpack are separate accounts, so
 # they don't kick each other off. `backpacks`: the account of voiced on the board (broadcast-over-lte,
 # `voiced__user`), also in mumble__backpack_accounts above.
 mumble__cameras:
-  - { name: cam1, phones: [cam1], backpacks: [cam1-pack] }
+  - { name: cam1, phones: [cam1], backpacks: [cobol01] }
   - { name: cam2, phones: [cam2], backpacks: [] }
 
 mumble__port: 64738                   # TCP (control, voice fallback) + UDP (voice)

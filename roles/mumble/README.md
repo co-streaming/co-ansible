@@ -21,7 +21,7 @@ credentials:
 Use long random passwords of letters and digits (`openssl rand -hex 12`): the port is public, and
 they go into links.
 
-A backpack's account (`cam1-pack`) needs no password in the vault: the hub and the backpack both derive
+A backpack's account (`cobol01`) needs no password in the vault: the hub and the backpack both derive
 it from the management tunnel's WireGuard keys, like the publish accounts (broadcast-over-lte ADR 0008).
 `mumble__backpack_accounts` says which backpack uses the account, so deploy `cobol_mgmt` first. New
 tunnel keys mean a new password: deploy the hub (`--tags cobol_mgmt,mumble`), then the backpack. An
@@ -34,7 +34,7 @@ Directors and cameras are listed in `defaults/main.yml`.
 ```
 Root          nobody can enter
 └── Crew      director(s)
-    ├── cam1  the operator of cam1 (phone `cam1`, backpack `cam1-pack`)
+    ├── cam1  the operator of cam1 (phone `cam1`, backpack `cobol01`)
     └── cam2  the operator of cam2
 ```
 
