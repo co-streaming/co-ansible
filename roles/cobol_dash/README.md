@@ -18,16 +18,18 @@ Every action goes to `/var/lib/hubd/audit.jsonl` (shown on the Audit page).
 - `stream_proxy`: mediamtx metrics on `localhost:9998`, RTSP on `localhost:8554`.
 - `auth`: Casdoor and forward-auth. The group `cobol` is created from `auth__groups`, and people
   are added to it by hand.
-- Docker on the host (as for csc), and a checkout of broadcast-over-lte next to this repo
-  (`cobol_dash__source_dir`).
+- Docker on the host (as for csc), a checkout of broadcast-over-lte next to this repo
+  (`cobol_dash__source_dir`), and pnpm on the control node (`corepack enable`).
 - DNS: `cobol.<domain>` → the host. Caddy gets the certificate.
 
 ## Deploy
 ```sh
 ansible-playbook -i inventory/csos.yml playbooks/setup.yml --tags auth,cobol_mgmt,cobol_dash,web_proxy
 ```
-After that, `--tags cobol_dash` alone rebuilds and restarts hubd and the SPA. The cargo and npm
-caches are docker volumes (`cobol-dash-*`).
+After that, `--tags cobol_dash` alone rebuilds and restarts hubd and the SPA. hubd builds on the
+hub (cargo caches in docker volumes `cobol-dash-*`). The SPA builds on the control node with
+pnpm and is rsynced over, as csc's is. `--tags cobol_dash,remote_build` builds it on the hub
+instead.
 
 The event profile stays in git (`inventory/cobol-profiles/<event>.yml`). The dashboard only
 shows it, and names the key to change for every value, then `--tags cobol_mgmt`.
