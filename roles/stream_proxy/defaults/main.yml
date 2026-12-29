@@ -1,6 +1,6 @@
 # Path to local mediamtx source checkout (fork with SRTLA support)
 stream_proxy__mediamtx_repo: "https://github.com/thejoeejoee/mediamtx.git"
-stream_proxy__mediamtx_commit: "4a226bf71ebf46292f5c4482edbb7739299227c7"  # feat/srt-loss-max-delay: fix/srtla-link-metrics (srtla + srtLossMaxTTL/MinTTL + read deadline fix + per-link SRTLA metrics, gosrt v0.16.0) + srtLossMaxDelay (gosrt fork loss-max-delay, broadcast-over-lte#195)
+stream_proxy__mediamtx_commit: "89a54469f848c68288b169a7ac0fb13b66127595"  # feat/srt-fec: feat/srt-loss-max-delay (srtla + per-link metrics + srtLossMaxDelay, gosrt v0.16.0) + srtPacketFilter (gosrt fork fec-accept)
 # SRT packet reorder tolerance (srtLossMaxTTL, packets) and its max. age (srtLossMaxDelay): bonded senders
 # (SRTLA) deliver packets out of order, and a gap is NAKed (retransmitted) only once 240 more packets
 # arrived or it's 150 ms old, whichever comes first. 0 / "0s" = off. In packets alone the tolerance is
@@ -11,6 +11,10 @@ stream_proxy__mediamtx_commit: "4a226bf71ebf46292f5c4482edbb7739299227c7"  # fea
 # ~70 packets/s. A gap is also reported once only RTT + 20 ms is left until it is due (#98).
 stream_proxy__srt_lossmaxttl: 240
 stream_proxy__srt_lossmaxdelay: "150ms"
+# SRT packet filter (srtPacketFilter, FEC; broadcast-over-lte#101): "fec" gives row FEC to the callers that
+# ask for it (a backpack with streamd__srt_packetfilter), with their parameters, and none to the others
+# (readers, phones): our gosrt fork's partial filter. "" = off.
+stream_proxy__srt_packetfilter: "fec"
 # The lowest the adaptive tolerance decays to (srtLossMinTTL): equal to srtLossMaxTTL keeps it fixed. SRTLA
 # reorders in bursts with long in-order runs between them; an adaptive tolerance would decay during the
 # runs and NAK the next burst again. Must not exceed srtLossMaxTTL.
