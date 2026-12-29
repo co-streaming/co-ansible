@@ -280,11 +280,11 @@ csc.{{ web_proxy__domain }} {
     }
 }
 
-{% if mumble__voice_domain is defined %}
+{% if mumble__talk_domain is defined %}
 # Talkback (roles/mumble, hubd's /voice): anybody signed in through Casdoor, on purpose without a
 # group: they get the guest link and wait in Mumble's Guest channel, isolated, until an admin moves
 # them. An admin sees their own account instead.
-{{ mumble__voice_domain }} {
+{{ mumble__talk_domain }} {
 {% if web_proxy__disable_tls | default(false) %}
     tls internal
 {% endif %}
@@ -301,6 +301,14 @@ csc.{{ web_proxy__domain }} {
         rewrite * /voice
         reverse_proxy localhost:{{ cobol_dash__port | default(8098) }}
     }
+}
+
+# the old and other names of the talkback page
+{{ mumble__talk_aliases | join(', ') }} {
+{% if web_proxy__disable_tls | default(false) %}
+    tls internal
+{% endif %}
+    redir https://{{ mumble__talk_domain }}{uri} permanent
 }
 
 {% endif %}

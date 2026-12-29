@@ -2,7 +2,7 @@
 # How it fits together, the channels and how somebody joins: roles/mumble/README.md.
 #
 # No shared accounts. Admins come from Casdoor (group `admin`), backpacks from the management
-# network, everybody else signs in at voice.<domain> and waits in Guest as a guest until an admin
+# network, everybody else signs in at talk.<domain> and waits in Guest as a guest until an admin
 # moves them; the dispatcher (hubd, broadcast-over-lte) remembers where.
 mumble__enabled: true
 
@@ -11,7 +11,10 @@ mumble__enabled: true
 mumble__camera_count: 10
 mumble__cameras: "{{ query('sequence', 'start=1 end=' ~ mumble__camera_count ~ ' format=cam%02d') }}"
 
-# Admins: everybody in this Casdoor group gets an account named like their Casdoor user, its
+# Names in Mumble: people's Casdoor display names (Josef Kolář), not their e-mail, made unique;
+# somebody who signed up after the last deploy is offered the part of their e-mail before @.
+#
+# Admins: everybody in this Casdoor group gets an account under that name, its
 # password derived on the hub (/etc/mumble/talkback-people.key), shown on their voice page. They may
 # move anybody anywhere, kick and ban. A change in the group takes effect with the next --tags mumble.
 mumble__admin_group: admin
@@ -38,8 +41,12 @@ mumble__root: root
 #   credentials: { mumble: [{ user: cobol01, pass: ... }] }
 mumble__passwords: "{{ (credentials | default({})).mumble | default([]) | items2dict(key_name='user', value_name='pass') }}"
 
-# hubd's voice page: whoever signs in through Casdoor gets the guest link (an admin their own)
-mumble__voice_domain: "voice.{{ web_proxy__domain }}"
+# hubd's talkback page: whoever signs in through Casdoor gets the guest link (an admin their own).
+# The aliases redirect to it.
+mumble__talk_domain: "talk.{{ web_proxy__domain }}"
+mumble__talk_aliases:
+  - "voice.{{ web_proxy__domain }}"
+  - "talkback.{{ web_proxy__domain }}"
 
 # A client's messages per second and burst before the server drops them silently (Mumble's own
 # 1 / 5 is too tight for the dispatcher, which updates two channels' ACLs per move)

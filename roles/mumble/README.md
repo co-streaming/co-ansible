@@ -9,7 +9,7 @@ No shared accounts and nothing in the vault:
 
 - **Admins** are the Casdoor group `admin` (`mumble__admin_group`): an account each, named like their
   Casdoor user, made on the deploy.
-- **Everybody else** signs in through Casdoor at `https://voice.<domain>`, gets the guest link and
+- **Everybody else** signs in through Casdoor at `https://talk.<domain>`, gets the guest link and
   waits in **Guest** until an admin moves them. Anybody who passes Casdoor gets that far, strangers too:
   Guest is isolated.
 - **Backpacks** (`mumble__backpack_accounts`) log in by themselves; they wait in Guest the same way.
@@ -63,7 +63,7 @@ Mumble protocol: they take effect at once, without a restart, and a deploy keeps
 | | |
 |-|-|
 | Server / port | `csos.josefkolar.cz` / `64738` |
-| Guests | `https://voice.<domain>`: the guest link (their Casdoor name and the server password) |
+| Guests | `https://talk.<domain>`: the guest link (their display name and the server password); voice.<domain> and talkback.<domain> redirect there |
 | Admins | the same page shows their own account and password |
 | Backpacks | log in by themselves (voiced) |
 

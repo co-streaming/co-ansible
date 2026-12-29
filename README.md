@@ -91,7 +91,7 @@ ansible-playbook -i inventory/orb.yaml playbooks/setup.yml --tags stream_proxy
 | `auth` | Casdoor (OIDC provider) + casdoor-forward-auth (Caddy `forward_auth` gateway) — see `roles/auth/README.md` |
 | `stream_proxy` | mediamtx binary + config, restream script + env, systemd unit, UFW rules |
 | `web_proxy` | Caddy + Caddyfile, UFW rules (80/443) |
-| `mumble` | Mumble server for the director ↔ camera operator audio, guests via `voice.<domain>` — see `roles/mumble/README.md` |
+| `mumble` | Mumble server for the director ↔ camera operator audio, guests via `talk.<domain>` — see `roles/mumble/README.md` |
 | `gfx` | GFX overlay Docker Compose + config |
 | `csc` | [co-stream-control](https://github.com/thejoeejoee/co-stream-control): Postgres, api container, admin + gfx SPA builds, DMR 5G stack |
 | `remote_build` | *switch, not a role* — build the admin/gfx SPAs on the server instead of locally |

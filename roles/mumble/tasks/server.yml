@@ -228,7 +228,7 @@
         name: mumble-server
         state: started
 
-# --- the voice page (hubd at voice.<domain>): who has which account, with its password. Only
+# --- the voice page (hubd at talk.<domain>): who has which account, with its password. Only
 # where hubd runs (roles cobol_mgmt / cobol_dash make /etc/hubd); hubd loads it as a credential
 - name: hubd on this host
   ansible.builtin.stat:
@@ -248,7 +248,10 @@
       server_password: "{{ _mumble_server_password.content | b64decode | trim }}"
       dispatcher: { user: "{{ mumble__dispatcher }}", password: "{{ _mumble_crew.passwords[mumble__dispatcher] }}" }
       root: { user: "{{ mumble__root }}", password: "{{ _mumble_crew.passwords[mumble__root] }}" }
-      admins: "{{ _mumble_admins.passwords }}"
+      # by Casdoor name: their Mumble name and password
+      admins: "{{ _mumble_admins.admins }}"
+      # by Casdoor name: the Mumble name a guest is offered (their display name, unique)
+      names: "{{ _mumble_admins.names }}"
       backpacks: "{{ mumble__backpack_accounts | list }}"
       guest: Guest
   register: _mumble_hubd_people

@@ -17,6 +17,10 @@ suggestPushToTalk=true
 rememberchannel=true
 defaultchannel=1
 
+; user names may hold spaces: people show up as their Casdoor display name (Josef Kolář). Mumble's
+; default without the space; \w is any script's letters and digits
+username=[-=\\w\\[\\]\\{\\}\\(\\)\\@\\|\\. ]+
+
 ; the dispatcher (hubd) sends a few ACL updates per move
 messagelimit={{ mumble__message_limit }}
 messageburst={{ mumble__message_burst }}
