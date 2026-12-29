@@ -29,6 +29,11 @@ mumble__backpack_accounts:
 # The dispatcher's account (hubd): registers people and keeps where admins put them
 mumble__dispatcher: dispatcher
 
+# An account for overseeing it all, not tied to anybody's Casdoor login: every permission in every
+# channel (move, kick, ban, listen anywhere, edit ACLs and channels in the client). Starts in Crew.
+# Its password is derived on the hub and shown to the admins on their voice page.
+mumble__root: root
+
 # Passwords that win over the derived ones, for tests without Casdoor or management keys:
 #   credentials: { mumble: [{ user: cobol01, pass: ... }] }
 mumble__passwords: "{{ (credentials | default({})).mumble | default([]) | items2dict(key_name='user', value_name='pass') }}"

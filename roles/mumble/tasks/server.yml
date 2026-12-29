@@ -68,7 +68,7 @@
     _mumble_admins: >-
       {{ (mumble__casdoor_users | default(_mumble_casdoor_answer.json.data | default([], true)))
          | talkback_admins(auth__org | default('co-streaming'),
-                           (mumble__backpack_accounts | list) + [mumble__dispatcher],
+                           (mumble__backpack_accounts | list) + [mumble__dispatcher, mumble__root],
                            _mumble_people_key.content | b64decode, mumble__admin_group) }}
   no_log: true
 
@@ -83,9 +83,11 @@
       admins: "{{ _mumble_admins.passwords | list | sort }}"
       backpacks: "{{ mumble__backpack_accounts | list }}"
       dispatcher: "{{ mumble__dispatcher }}"
+      root: "{{ mumble__root }}"
       passwords: >-
         {{ _mumble_admins.passwords
-           | combine({mumble__dispatcher: _mumble_people_key.content | b64decode | talkback_person_secret(mumble__dispatcher)})
+           | combine({mumble__dispatcher: _mumble_people_key.content | b64decode | talkback_person_secret(mumble__dispatcher),
+                      mumble__root: _mumble_people_key.content | b64decode | talkback_person_secret(mumble__root)})
            | combine(_mumble_passwords) }}
   no_log: true
 
@@ -97,7 +99,7 @@
       mumble__backpack_accounts and cobol_mgmt__backpacks, and the hub's keys (--tags cobol_mgmt).
     quiet: true
   vars:
-    _mumble_accounts: "{{ _mumble_crew.admins + _mumble_crew.backpacks + [_mumble_crew.dispatcher] }}"
+    _mumble_accounts: "{{ _mumble_crew.admins + _mumble_crew.backpacks + [_mumble_crew.dispatcher, _mumble_crew.root] }}"
     _mumble_missing: "{{ _mumble_accounts | reject('in', _mumble_crew.passwords.keys() | list) | list }}"
 
 - name: Install mumble-server
@@ -245,6 +247,7 @@
       port: "{{ mumble__port | int }}"
       server_password: "{{ _mumble_server_password.content | b64decode | trim }}"
       dispatcher: { user: "{{ mumble__dispatcher }}", password: "{{ _mumble_crew.passwords[mumble__dispatcher] }}" }
+      root: { user: "{{ mumble__root }}", password: "{{ _mumble_crew.passwords[mumble__root] }}" }
       admins: "{{ _mumble_admins.passwords }}"
       backpacks: "{{ mumble__backpack_accounts | list }}"
       guest: Guest

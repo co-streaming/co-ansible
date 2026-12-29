@@ -13,6 +13,9 @@ No shared accounts and nothing in the vault:
   waits in **Guest** until an admin moves them. Anybody who passes Casdoor gets that far, strangers too:
   Guest is isolated.
 - **Backpacks** (`mumble__backpack_accounts`) log in by themselves; they wait in Guest the same way.
+- **`root`** (`mumble__root`): an account for overseeing it all, not tied to a person; every permission
+  everywhere. The admins see its password on their voice page. What it changes by hand in the client
+  (channels, group ACLs) a deploy puts back; the places it drags people to stay, as an admin's.
 - **The dispatcher** (inside hubd, broadcast-over-lte) watches the admins' moves: it registers a guest
   when an admin first moves them, and keeps where they were put.
 
