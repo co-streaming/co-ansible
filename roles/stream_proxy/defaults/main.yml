@@ -3,10 +3,12 @@ stream_proxy__mediamtx_repo: "https://github.com/thejoeejoee/mediamtx.git"
 stream_proxy__mediamtx_commit: "d71896e04ff2e70c3e038f8bb917dabc6e5aac1a"  # fix/srtla-link-metrics (fix/srtla-gosrt-v0.16 + per-link SRTLA metrics srtla_conns_*): fix/srtla-keep-group (srtla + srtLossMaxTTL + read deadline fix + SRTLA group outlives its links) on upstream gosrt v0.16.0 instead of our gosrt fork, + srtLossMinTTL (bluenviron/mediamtx#6807)
 # SRT packet reorder tolerance in packets (srtLossMaxTTL): bonded senders (SRTLA) deliver packets out of
 # order, and without a tolerance every reordered packet is NAKed and retransmitted (40 % of the packets
-# in the broadcast-over-lte lab). 50 ≈ 130–170 ms at 3–4 Mbit/s. 0 = off. At a low packet rate the 50
-# packets would take longer than the latency, so a gap is also reported once only RTT + 20 ms is left
+# in the broadcast-over-lte lab). 0 = off. Measured on the bench with LTE-like reordering (40 +- 30 ms,
+# 8 Mb/s ~ 800 packets/s, broadcast-over-lte#195): 50 -> 93 % of the NAKs needless; 120 -> 3.6 %, and a
+# real loss is still NAKed ~170 ms after the gap (240: 0 %, ~315 ms). It is in packets, so in time it
+# shrinks as the bitrate rises; at a low packet rate a gap is also reported once only RTT + 20 ms is left
 # until it is due (broadcast-over-lte#98).
-stream_proxy__srt_lossmaxttl: 50
+stream_proxy__srt_lossmaxttl: 120
 # The lowest the adaptive tolerance decays to (srtLossMinTTL, gosrt v0.16): equal to srtLossMaxTTL keeps it
 # fixed, as our gosrt fork did. SRTLA reorders in bursts with long in-order runs between them, and an
 # adaptive tolerance would decay during the runs and NAK the next burst again. Must not exceed srtLossMaxTTL.
