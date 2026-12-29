@@ -66,7 +66,7 @@ Control-node toolchain (Ansible) is pinned in `pyproject.toml` / `uv.lock`:
 
 ```shell
 uv sync                                              # creates .venv
-uv run ansible-galaxy install -r requirements.yml    # Galaxy roles + collections
+uv run ansible-galaxy install -r requirements.yml    # roles + collections (from GitHub, needs git)
 ```
 
 Prefix the commands below with `uv run`, or `source .venv/bin/activate` first.

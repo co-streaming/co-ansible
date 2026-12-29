@@ -1,10 +1,18 @@
 # Only what the `ansible` package (pyproject.toml / uv.lock) doesn't ship. Bundled collections
 # (grafana.grafana, community.docker, community.postgresql, community.general) come from there;
 # an older copy in ~/.ansible/collections would shadow them, so don't install them separately.
+#
+# Straight from GitHub, not galaxy.ansible.com (its API returned 503 for hours on 2026-12-29 and
+# blocked every deploy). Pinned to tags: bump them by hand. Needs git on the controller.
 roles:
   - name: caddy_ansible.caddy_ansible
+    src: git+https://github.com/caddy-ansible/caddy-ansible.git
+    version: v3.3.0
   - name: geerlingguy.docker
+    src: git+https://github.com/geerlingguy/ansible-role-docker.git
+    version: 8.0.1
 collections:
-  # not in the ansible package; >= 0.31.0 supports ansible-core 2.22
-  - name: prometheus.prometheus
-    version: ">=0.31.0,<0.32.0"
+  # prometheus.prometheus; >= 0.31.0 supports ansible-core 2.22
+  - name: https://github.com/prometheus-community/ansible.git
+    type: git
+    version: 0.31.0

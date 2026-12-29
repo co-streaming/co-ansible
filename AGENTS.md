@@ -21,7 +21,7 @@ co-ansible/
 │   ├── stream_proxy/         # mediamtx binary + systemd + UFW + config
 │   ├── web_proxy/            # Caddy (via caddy_ansible) + Caddyfile + UFW
 │   │                         # Templates ALSO carry the csc.HOST + gfx.csc.HOST sites
-│   ├── telemetry/            # Prometheus + Grafana + Node Exporter (Galaxy collections)
+│   ├── telemetry/            # Prometheus + Grafana + Node Exporter (prometheus.prometheus + grafana.grafana collections)
 │   ├── cobol_mgmt/           # Management network hub for the ČOBOL backpacks: WireGuard wg-m0..3 + wg-ops,
 │   │                         # MPTCP inside, cobol-mgmt-hub routing daemon, UFW (broadcast-over-lte ADR 0003)
 │   ├── mumble/               # Mumble server: director ↔ camera operator audio (broadcast-over-lte ADR 0005)
@@ -30,7 +30,7 @@ co-ansible/
 │   ├── gfx/                  # LEGACY: orienteering-tv-graphics gfx.
 │   │                         # DISABLED in playbook; superseded by csc's gfx SPA.
 │   └── ta/                   # Tally Arbiter via Docker Compose (DISABLED in playbook)
-├── requirements.yml          # Galaxy roles + collections
+├── requirements.yml          # external roles + collections, from GitHub (not galaxy.ansible.com)
 ├── pyproject.toml / uv.lock  # Control-node toolchain (ansible) via uv
 └── csos.enc                  # Ansible Vault encrypted secrets
 ```
@@ -121,7 +121,7 @@ ansible-playbook -i inventory/csos.yml playbooks/setup.yml \
 ansible-playbook -i inventory/csos.yml playbooks/setup.yml \
   --tags csc,remote_build -e @csos.enc --vault-password-file .pass.env
 
-# Install control-node toolchain (.venv from uv.lock) + Galaxy dependencies
+# Install control-node toolchain (.venv from uv.lock) + external roles/collections (from GitHub)
 uv sync
 uv run ansible-galaxy install -r requirements.yml
 # (all commands above: prefix with `uv run` or activate .venv)
