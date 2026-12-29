@@ -1,0 +1,12 @@
+# Managed by Ansible (co-ansible mumble)
+[Unit]
+Description=mumble-server metrics for node_exporter
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=30s
+AccuracySec=5s
+OnActiveSec=10s
+
+[Install]
+WantedBy=timers.target

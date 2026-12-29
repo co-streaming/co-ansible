@@ -1,0 +1,90 @@
+# mumble
+
+Return audio (IFB + talkback) between the director and the camera operators: Ubuntu's `mumble-server`
+(1.5) on port 64738 TCP + UDP. Design:
+[broadcast-over-lte ADR 0005](https://github.com/co-streaming/broadcast-over-lte/blob/main/docs/adr/0005-tally-and-return-audio.md),
+issue [#39](https://github.com/co-streaming/broadcast-over-lte/issues/39).
+
+## Turn it on
+
+Add a password per person's account to the vault (`ansible-vault edit csos.enc --vault-password-file .pass.env`),
+then deploy with `--tags mumble`. Without `credentials.mumble` the role is skipped.
+
+```yaml
+credentials:
+  mumble:
+    - { user: director, pass: ... }
+    - { user: cam1, pass: ... }
+    - { user: cam2, pass: ... }
+```
+
+Use long random passwords of letters and digits (`openssl rand -hex 12`): the port is public, and
+they go into links.
+
+A backpack's account (`cam1-pack`) needs no password in the vault: the hub and the backpack both derive
+it from the management tunnel's WireGuard keys, like the publish accounts (broadcast-over-lte ADR 0008).
+`mumble__backpack_accounts` says which backpack uses the account, so deploy `cobol_mgmt` first. New
+tunnel keys mean a new password: deploy the hub (`--tags cobol_mgmt,mumble`), then the backpack. An
+entry in `credentials.mumble` wins; the backpack then needs the same one.
+
+Directors and cameras are listed in `defaults/main.yml`.
+
+## Who hears whom
+
+```
+Root          nobody can enter
+└── Crew      director(s)
+    ├── cam1  the operator of cam1 (phone `cam1`, backpack `cam1-pack`)
+    └── cam2  the operator of cam2
+```
+
+| Speaks | Heard by |
+|--------|----------|
+| director, normal push-to-talk | everyone |
+| director, whisper to `cam1` (user or channel) | cam1 only |
+| operator, normal push-to-talk | the director, not the other operators |
+
+The server enforces this (camera channels linked to Crew + Speak permission), so phones need no
+whisper setup. Everyone lands in their own channel after login.
+
+Operators can't enter another camera's channel, but they can enter Crew. There push-to-talk still
+works both ways, they only hear the other operators too; the fix is to join their own channel again.
+Crew has to stay open because of a bug in Mumble 1.5 (stale permissions after a disconnect, see the
+comment at the ACLs in `files/mumble-crew`), which can also put an operator there after a reconnect.
+
+A phone and a backpack of the same camera share a channel, so they hear each other.
+
+## Connect
+
+| | |
+|-|-|
+| Server / port | `csos.josefkolar.cz` / `64738` |
+| Username / password | the account and its password from the vault (a backpack logs in by itself) |
+| Link (QR code) | `mumble://cam1:PASSWORD@csos.josefkolar.cz:64738/` |
+
+One account = one device: a second login with the same account disconnects the first. The link carries
+the password, so treat the QR code as a secret.
+
+## How it is managed
+
+- **Channels, accounts, ACLs:** Mumble has no config file for them and its admin interface (Ice) is
+  off, so `mumble-crew` writes them to the SQLite database. The role's variables are the only source of
+  truth: anything else in the database is removed on deploy. It refuses a database of another Mumble
+  version (1.6 changes the schema).
+- **A deploy that changes accounts, cameras or the config restarts the server** (clients reconnect in a
+  few seconds). Without changes it doesn't. Don't change them during an event.
+- **Changing a password** also forgets the client certificate that used the old one; Mumble would
+  otherwise keep letting it in.
+- **SuperUser** can't log in. Everybody without an account is stopped by a random server password
+  (`/etc/mumble/server-password`, nobody needs it).
+- **TLS:** Caddy's certificate for `web_proxy__domain`, copied hourly by `mumble-cert-sync.timer`
+  and reloaded without a restart. Without Caddy's certificate the deploy and the timer fail (the backpacks
+  accept only a publicly trusted one); on a new server let `web_proxy` finish first, then run
+  `--tags mumble` again. Self-signed only with `web_proxy__disable_tls` (local dev).
+- **Metrics:** `mumble_up` and `mumble_users` through node_exporter's textfile collector.
+- **Backup:** none needed, a deploy recreates the database.
+
+```shell
+journalctl -u mumble-server -f                     # logins, rejected passwords
+openssl s_client -connect csos.josefkolar.cz:64738 </dev/null | openssl x509 -noout -issuer -dates
+```

@@ -3,8 +3,8 @@
 
 X25519(backpack private key, hub public key) == X25519(hub private key, backpack public key) for
 the management tunnel wg-m0; HKDF-SHA256 with a label per use gives independent secrets. The same
-file is in both repos (broadcast-over-lte roles/streamd, co-ansible roles/stream_proxy): keep the
-two identical.
+file is in both repos (broadcast-over-lte ansible/roles/streamd/filter_plugins, co-ansible
+playbooks/filter_plugins): keep the two identical.
 
     {{ private_key | cobol_wg_secret(peer_public_key, 'publish') }}   -> 32 hex characters
 """

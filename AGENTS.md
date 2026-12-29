@@ -24,6 +24,7 @@ co-ansible/
 │   ├── telemetry/            # Prometheus + Grafana + Node Exporter (Galaxy collections)
 │   ├── cobol_mgmt/           # Management network hub for the ČOBOL backpacks: WireGuard wg-m0..3 + wg-ops,
 │   │                         # MPTCP inside, cobol-mgmt-hub routing daemon, UFW (broadcast-over-lte ADR 0003)
+│   ├── mumble/               # Mumble server: director ↔ camera operator audio (broadcast-over-lte ADR 0005)
 │   ├── csc/                  # co-stream-control stack (FastAPI + admin/gfx SPAs
 │   │                         # + PostgreSQL 16 + optional DMR 5G tile stack)
 │   ├── gfx/                  # LEGACY: orienteering-tv-graphics gfx.
@@ -51,6 +52,7 @@ co-ansible/
 | DMR 5G tile stack on/off | `roles/csc/defaults/main.yml` → `csc__dmr5g_enabled` | Adds `otd` + `dmr5g-mirror` services |
 | Enable legacy gfx role | `playbooks/setup.yml` — uncomment the `gfx` import | Superseded by csc's own gfx SPA |
 | Add a ČOBOL backpack / a person's WireGuard device | `roles/cobol_mgmt/defaults/main.yml` → `cobol_mgmt__backpacks` / `cobol_mgmt__ops_peers` | Public keys only; the hub prints its own for the backpacks (`mgmt__hub_pubkeys`) |
+| Add a camera / operator account for return audio | `roles/mumble/defaults/main.yml` → `mumble__cameras` + a password in `credentials.mumble` (a backpack: `mumble__backpack_accounts` instead) | A change restarts the Mumble server; see `roles/mumble/README.md` |
 | Enable Tally Arbiter | `playbooks/setup.yml` — uncomment the `ta` role import | Currently off |
 
 ## CONVENTIONS
@@ -141,5 +143,6 @@ uv run ansible-galaxy install -r requirements.yml
 - **casdoor-forward-auth uses two Casdoor URLs**: `CASDOOR_ENDPOINT` (public `auth__domain`, for the browser) and `CASDOOR_INTERNAL_ENDPOINT` (`http://casdoor:8000`, for token exchange/JWKS). See `roles/auth/README.md`.
 - **csc is behind SSO except what the gfx overlay needs**: `gfx.csc.HOST`, `/api/gfx/stream/*`, `/api/gfx-assets/*` and `/api/gps-seuranta/*/map.jpg` stay public (the overlay is loaded by OBS/vMix with no session). Any new endpoint the overlay fetches needs its own public carve-out in `Caddyfile.j2`.
 - **csc authorizes itself (co-stream-control ADR-056)**: Caddy's `require_login` on the csc vhost lets any signed-in org member through on purpose — no `groups=` — and csc decides per event from its own grants. The vhost strips client-supplied `X-Forwarded-User/Email/Groups` first, because the API trusts them. Don't reuse `require_login` for anything that doesn't authorize on its own; use `require_group`.
+- **Mumble's channels, accounts and ACLs are written straight into its SQLite database** by `roles/mumble/files/mumble-crew` (Ice is off, and there is no config file for them). Changes made from a Mumble client don't survive a deploy, and the script is tied to the 1.5 schema.
 - **`roles/auth/tasks/reconcile.yml` runs on every deploy, not just the first** — `defaults/main.yml`'s `auth__groups`/`auth__providers`/`auth__applications` are the declarative source of truth; editing them and redeploying is enough to change Casdoor's state (see `roles/auth/README.md`).
 - **Password login is off on every application, enforced server-side** (Casdoor ≥ 4.x checks it on every password login, whatever `signinMethod` the client sends — 3.159.0 didn't). `reconcile.yml` sets `signinMethods` to a single placeholder entry: not empty (an empty list auto-enables Face ID), and not `Password` with a "Hide password" rule (that only hides the form).

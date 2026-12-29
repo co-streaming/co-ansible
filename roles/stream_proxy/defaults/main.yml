@@ -25,7 +25,7 @@ stream_proxy__srt_publish_passphrases: {}
 # Its publish account (user <name>, allowed only on its own paths) and the AES passphrase on its
 # paths are derived from the management tunnel's WireGuard keys: X25519(the hub's wg-m0 private key,
 # the backpack's wg-m0 public key), the same value the backpack computes from its side, then
-# HKDF per use (filter_plugins/cobol_wg_secret.py). No vault entry needed; from the vault, these win:
+# HKDF per use (playbooks/filter_plugins/cobol_wg_secret.py). No vault entry needed; from the vault, these win:
 #   vault_<name>_publish_pass     the backpack's STREAMD_HUB_ACCOUNT=<name>:<pass>
 #   vault_<name>_srt_passphrase   the backpack's STREAMD_SRT_PASSPHRASE
 stream_proxy__backpacks: "{{ cobol_mgmt__backpacks | default([]) }}"

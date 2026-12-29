@@ -1,0 +1,13 @@
+- name: Restart mumble-server
+  become: true
+  ansible.builtin.systemd:
+    name: mumble-server
+    state: restarted
+
+- name: Restart mumble timers
+  become: true
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: restarted
+    daemon_reload: true
+  loop: [mumble-cert-sync.timer, mumble-metrics.timer]
