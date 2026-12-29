@@ -26,6 +26,7 @@ srt: true
 srtAddress: 0.0.0.0:8890
 srtLossMaxTTL: {{ stream_proxy__srt_lossmaxttl }}
 srtLossMinTTL: {{ stream_proxy__srt_lossminttl }}
+srtLossMaxDelay: {{ stream_proxy__srt_lossmaxdelay }}
 
 srtla: yes
 srtlaAddress: 0.0.0.0:8891
