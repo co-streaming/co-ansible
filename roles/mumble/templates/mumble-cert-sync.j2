@@ -1,6 +1,6 @@
 #!/bin/bash
 # Managed by Ansible (co-ansible mumble): Caddy's certificate for mumble-server.
-# Prints "updated" when the server got a new one. Self-signed until Caddy has a certificate.
+# Prints "updated" when the server got a new one. Without Caddy's certificate it fails{{ ', except here: self-signed, because Caddy has no TLS' if mumble__self_signed else '' }}.
 set -euo pipefail
 
 domain={{ mumble__domain }}
@@ -16,12 +16,21 @@ crt=$(ls -t "$home"/.local/share/caddy/certificates/*/"$domain/$domain.crt" 2>/d
 if [[ -n $crt ]]; then
     cp "$crt" "$new/cert.pem"
     cp "${crt%.crt}.key" "$new/key.pem"
+{% if mumble__self_signed %}
 elif [[ -s $tls/cert.pem ]]; then
     exit 0
 else
     openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$domain" \
         -keyout "$new/key.pem" -out "$new/cert.pem" 2>/dev/null
 fi
+{% else %}
+else
+    # never self-signed here: the backpacks check the name against the public CAs
+    echo "no certificate for $domain in $home/.local/share/caddy/certificates/*/$domain/" \
+         "(does Caddy serve the domain? journalctl -u caddy)" >&2
+    exit 1
+fi
+{% endif %}
 
 cmp -s "$new/cert.pem" "$tls/cert.pem" && cmp -s "$new/key.pem" "$tls/key.pem" && exit 0
 

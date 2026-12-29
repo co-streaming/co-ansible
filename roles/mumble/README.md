@@ -78,7 +78,9 @@ the password, so treat the QR code as a secret.
 - **SuperUser** can't log in. Everybody without an account is stopped by a random server password
   (`/etc/mumble/server-password`, nobody needs it).
 - **TLS:** Caddy's certificate for `web_proxy__domain`, copied hourly by `mumble-cert-sync.timer`
-  and reloaded without a restart. Self-signed until Caddy has one.
+  and reloaded without a restart. Without Caddy's certificate the deploy and the timer fail (the backpacks
+  accept only a publicly trusted one); on a new server let `web_proxy` finish first, then run
+  `--tags mumble` again. Self-signed only with `web_proxy__disable_tls` (local dev).
 - **Metrics:** `mumble_up` and `mumble_users` through node_exporter's textfile collector.
 - **Backup:** none needed, a deploy recreates the database.
 

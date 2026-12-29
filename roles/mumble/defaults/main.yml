@@ -30,10 +30,12 @@ mumble__port: 64738                   # TCP (control, voice fallback) + UDP (voi
 mumble__max_users: 20
 mumble__bandwidth: 72000              # bit/s per client incl. packet overhead; ~40 kbit/s of Opus
 
-# TLS: Caddy's certificate for this name, copied by mumble-cert-sync (hourly timer). Self-signed
-# until Caddy has one.
+# TLS: Caddy's certificate for this name, copied by mumble-cert-sync (hourly timer). No
+# certificate = the deploy fails, because voiced on the backpacks trusts only the public CAs.
 mumble__domain: "{{ web_proxy__domain }}"
 mumble__caddy_user: www-data          # Caddy keeps certificates in this user's home
+# only where Caddy has no TLS at all (local dev)
+mumble__self_signed: "{{ web_proxy__disable_tls | default(false) }}"
 
 # node_exporter's textfile directory (default of the prometheus.prometheus role)
 mumble__textfile_dir: /var/lib/node_exporter
