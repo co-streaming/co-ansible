@@ -105,6 +105,17 @@
     path: /var/mediamtx/snapshots
     state: directory
 
+- name: Read the hub's wg-m0 key (ČOBOL backpacks' derived credentials, broadcast-over-lte ADR 0008)
+  become: true
+  ansible.builtin.slurp:
+    src: /etc/wireguard/cobol-hub-wg-m0.key
+  register: stream_proxy__wg_key
+  failed_when: false
+  no_log: true
+  when:
+    - stream_proxy__backpack_derive | bool
+    - stream_proxy__backpacks | length > 0
+
 - name: Prepare config
   become: true
   template:

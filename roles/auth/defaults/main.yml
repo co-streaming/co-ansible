@@ -26,6 +26,9 @@ auth__groups:
   # HLS / WebRTC playback, Prometheus, Grafana (Viewer). `admin` gets all of
   # it too, plus Grafana Admin and csc superadmin.
   - { name: telemetry, display_name: Telemetry }
+  # The ČOBOL hub dashboard (cobol.<domain>, broadcast-over-lte ADR 0009): operate the backpacks
+  # (stream start/stop, inputs, delay, Wi-Fi). telemetry only reads it, admin gets the admin actions.
+  - { name: cobol, display_name: ČOBOL operators }
 
 # Identity providers. Manual (password) account creation and login are
 # disabled on every application below — these OAuth providers are the only

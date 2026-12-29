@@ -19,6 +19,11 @@
       import_role:
         name: ../roles/cobol_mgmt
 
+    # hub dashboard for the backpacks at cobol.<domain> (broadcast-over-lte ADR 0009)
+    - tags: [cobol_dash]
+      import_role:
+        name: ../roles/cobol_dash
+
     - tags: [web_proxy]
       import_role:
         name: ../roles/web_proxy

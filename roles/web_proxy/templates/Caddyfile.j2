@@ -249,6 +249,38 @@ csc.{{ web_proxy__domain }} {
     }
 }
 
+{% if cobol_dash__domain is defined %}
+# ČOBOL hub dashboard (roles/cobol_dash, broadcast-over-lte ADR 0009): any of the three groups gets
+# in; hubd maps them to viewer / operator / admin and checks every request itself. The gate sits
+# inside each handle: outside, Caddy's directive order would put it after them.
+{{ cobol_dash__domain }} {
+{% if web_proxy__disable_tls | default(false) %}
+    tls internal
+{% endif %}
+    # hubd trusts these as the signed-in identity: only forward_auth may set them
+    request_header -X-Forwarded-User
+    request_header -X-Forwarded-Email
+    request_header -X-Forwarded-Groups
+
+    # the sign-in lives on the main domain (forward-auth's EXTERNAL_URL)
+    redir /_auth/logout https://{{ web_proxy__domain }}/_auth/logout
+
+    handle /api/* {
+        import require_group {{ auth__org }}/admin,{{ auth__org }}/cobol,{{ auth__org }}/telemetry
+        # SSE (/api/events): no buffering
+        reverse_proxy localhost:{{ cobol_dash__port | default(8098) }} {
+            flush_interval -1
+        }
+    }
+    handle {
+        import require_group {{ auth__org }}/admin,{{ auth__org }}/cobol,{{ auth__org }}/telemetry
+        root * {{ cobol_dash__www | default('/opt/cobol-dash/www') }}
+        try_files {path} /index.html
+        file_server
+    }
+}
+
+{% endif %}
 gfx.csc.{{ web_proxy__domain }} {
 {% if web_proxy__disable_tls | default(false) %}
     tls internal

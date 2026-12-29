@@ -10,7 +10,13 @@ all:
   live:
     hdmi:
       bitrate_cap_bps: 0            # 0 = no cap; 2500000 / 5000000 = the operator's low / medium
-  hotspot: true
+  hotspot: auto                     # hotspot (phone cameras) | uplink (Wi-Fi joins the bond) | auto
+  # Wi-Fi networks the backpacks may join as an uplink (the venue's, a mobile router). This file is
+  # in git: a password here is readable by everyone with the repo. Networks operators add on a
+  # backpack's page reach every backpack on their own (cobol-ctl wifi-sync).
+  # wifi:
+  #   - ssid: "Venue Press"
+  #     psk: "…"
 backpacks:
   cobol01:
     live:

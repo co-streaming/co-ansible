@@ -16,6 +16,8 @@ Each stream has a **slot** — a unique identifier (mediamtx calls it a `path`).
 | `x/insta1` | `rtmp://HOST:1935/x/insta1?user=U&pass=P` | `srt://HOST:8890?streamid=read:x/insta1:U:P` | `https://HOST/hls/x/insta1/` |
 | `x/backpack1` | SRTLA `HOST:8891`, `streamid=publish:x/backpack1:U:P` (ČO backpack, H.265) | `srt://HOST:8890?streamid=read:x/backpack1:U:P` | `https://HOST/hls/x/backpack1/` |
 
+ČOBOL backpacks have their own paths, outside `x/`: `cobolNN/1` HDMI, `cobolNN/2`–`/3` phone cameras, `cobolNN/4`–`/5` USB cameras (broadcast-over-lte ADR 0008); read them like any slot, `srt://HOST:8890?streamid=read:cobol01/1:U:P`. `cobol-ctl slots` on the hub shows which are publishing.
+
 `HOST` = `csos.josefkolar.cz` (prod) or `csos.orb.local` (local dev).
 
 ## Monitoring
