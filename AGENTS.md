@@ -52,7 +52,7 @@ co-ansible/
 | DMR 5G tile stack on/off | `roles/csc/defaults/main.yml` → `csc__dmr5g_enabled` | Adds `otd` + `dmr5g-mirror` services |
 | Enable legacy gfx role | `playbooks/setup.yml` — uncomment the `gfx` import | Superseded by csc's own gfx SPA |
 | Add a ČOBOL backpack / a person's WireGuard device | `roles/cobol_mgmt/defaults/main.yml` → `cobol_mgmt__backpacks` / `cobol_mgmt__ops_peers` | Public keys only; the hub prints its own for the backpacks (`mgmt__hub_pubkeys`) |
-| Add a camera / operator account for return audio | `roles/mumble/defaults/main.yml` → `mumble__cameras` + a password in `credentials.mumble` (a backpack: `mumble__backpack_accounts` instead) | A change restarts the Mumble server; see `roles/mumble/README.md` |
+| Return audio: cameras, admins, who goes where | `roles/mumble/defaults/main.yml` → `mumble__camera_count`; admins = Casdoor group `admin`; everybody else is placed by an admin in Mumble (roles/mumble/README.md) |
 | Enable Tally Arbiter | `playbooks/setup.yml` — uncomment the `ta` role import | Currently off |
 
 ## CONVENTIONS

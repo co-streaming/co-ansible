@@ -9,12 +9,17 @@ sslKey=/etc/mumble/tls/key.pem
 
 ; name of the root channel (not a registration in the public server list)
 registerName=co-streaming
-welcometext="Hold push-to-talk to speak."
+welcometext="New here? You wait in Guest until an admin moves you to your camera. Hold push-to-talk to speak."
 suggestPushToTalk=true
 
-; everyone comes back to their own channel, or to Crew (see mumble-crew)
+; everyone comes back to where an admin put them (they may enter it); anybody new lands in Guest,
+; which mumble-crew sets in the database (this value is overridden there)
 rememberchannel=true
 defaultchannel=1
+
+; the dispatcher (hubd) sends a few ACL updates per move
+messagelimit={{ mumble__message_limit }}
+messageburst={{ mumble__message_burst }}
 
 ; a phone on bad LTE reconnects often: only failed logins count towards the ban
 autobanSuccessfulConnections=false

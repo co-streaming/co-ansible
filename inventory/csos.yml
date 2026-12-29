@@ -15,4 +15,3 @@ csos:
     #   auth__google_client_{id,secret}            - SSO (roles/auth)
     #   auth__github_client_{id,secret}            - optional; unset = GitHub login off
     #   credentials.csc_db:  { user, pass, name }       - native PostgreSQL role
-    #   credentials.mumble:  [{ user, pass }]           - optional; unset = no Mumble server (roles/mumble)
