@@ -21,7 +21,8 @@ auth__ai_assistant_url: ""
 # through. This is what satisfies the default-deny requirement.
 auth__org: co-streaming
 auth__org_display_name: "ČO | STREAMING"
-auth__groups:
+auth__groups: "{{ auth__base_groups + auth__talkback_groups }}"
+auth__base_groups:
   - { name: admin, display_name: Admin }
   # HLS / WebRTC playback, Prometheus, Grafana (Viewer). `admin` gets all of
   # it too, plus Grafana Admin and csc superadmin.
@@ -29,6 +30,12 @@ auth__groups:
   # The ČOBOL hub dashboard (cobol.<domain>, broadcast-over-lte ADR 0009): operate the backpacks
   # (stream start/stop, inputs, delay, Wi-Fi). telemetry only reads it, admin gets the admin actions.
   - { name: cobol, display_name: ČOBOL operators }
+# Talkback on the hub's Mumble server (roles/mumble): talkback-director = an account in Crew that
+# may move people (as the director); talkback-<camera> = an account in that camera's channel. The
+# person then gets their QR code at voice.<domain>. One per camera of mumble__cameras.
+auth__talkback_groups: >-
+  {{ [{'name': 'talkback-director', 'display_name': 'Talkback: director'}]
+     + (mumble__cameras | default([]) | map(attribute='name') | map('talkback_group') | list) }}
 
 # Identity providers. Manual (password) account creation and login are
 # disabled on every application below — these OAuth providers are the only

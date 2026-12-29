@@ -25,6 +25,70 @@
     - item.value in _mumble_pubkeys
   no_log: true
 
+# --- people from Casdoor: an account each for the groups talkback-director / talkback-<camera>,
+# named like their Casdoor user; passwords derived from a key that stays on the hub (talkback.py)
+- name: Directory for the key
+  become: true
+  ansible.builtin.file:
+    path: /etc/mumble
+    state: directory
+    mode: "0755"
+
+- name: Key for the people's passwords
+  become: true
+  ansible.builtin.shell: umask 077 && openssl rand -hex 32 > /etc/mumble/talkback-people.key
+  args:
+    creates: /etc/mumble/talkback-people.key
+
+- name: Read the key
+  become: true
+  ansible.builtin.slurp:
+    src: /etc/mumble/talkback-people.key
+  register: _mumble_people_key
+  no_log: true
+
+- name: Talkback people from Casdoor
+  when: mumble__people_from_casdoor | bool and mumble__casdoor_users is not defined
+  block:
+    - name: Log in to Casdoor
+      ansible.builtin.import_tasks: ../../auth/tasks/casdoor_session.yml
+
+    - name: Casdoor's users
+      ansible.builtin.uri:
+        url: "http://localhost:{{ auth__casdoor_port }}/api/get-users?owner={{ auth__org }}"
+        headers:
+          Cookie: "{{ _casdoor_cookie }}"
+        return_content: true
+      register: _mumble_casdoor_answer
+      failed_when: _mumble_casdoor_answer.json.status | default('') != 'ok'
+      no_log: true
+
+- name: Who gets which account
+  ansible.builtin.set_fact:
+    _mumble_people: >-
+      {{ (mumble__casdoor_users | default(_mumble_casdoor_answer.json.data | default([], true)))
+         | talkback_people(auth__org | default('co-streaming'), mumble__cameras,
+                           _mumble_static_accounts, _mumble_people_key.content | b64decode) }}
+  vars:
+    _mumble_static_accounts: >-
+      {{ mumble__directors + mumble__admins
+         + (mumble__cameras | map(attribute='phones', default=[]) | flatten)
+         + (mumble__cameras | map(attribute='backpacks', default=[]) | flatten) }}
+  no_log: true
+
+- name: Talkback people (account → channel, or why not)
+  ansible.builtin.debug:
+    msg: "{{ _mumble_people.report }}"
+
+- name: The accounts the server gets
+  ansible.builtin.set_fact:
+    _mumble_crew:
+      directors: "{{ mumble__directors + _mumble_people.directors }}"
+      admins: "{{ (mumble__admins + _mumble_people.directors) | unique }}"
+      cameras: "{{ _mumble_people.cameras }}"
+      passwords: "{{ _mumble_passwords | combine(_mumble_people.passwords) }}"
+  no_log: true
+
 - name: Every account has a password
   ansible.builtin.assert:
     that: _mumble_missing | length == 0
@@ -34,10 +98,10 @@
     quiet: true
   vars:
     _mumble_accounts: >-
-      {{ mumble__directors + mumble__admins
-         + (mumble__cameras | map(attribute='phones', default=[]) | flatten)
-         + (mumble__cameras | map(attribute='backpacks', default=[]) | flatten) }}
-    _mumble_missing: "{{ _mumble_accounts | reject('in', _mumble_passwords.keys() | list) | list }}"
+      {{ _mumble_crew.directors + _mumble_crew.admins
+         + (_mumble_crew.cameras | map(attribute='phones', default=[]) | flatten)
+         + (_mumble_crew.cameras | map(attribute='backpacks', default=[]) | flatten) }}
+    _mumble_missing: "{{ _mumble_accounts | reject('in', _mumble_crew.passwords.keys() | list) | list }}"
 
 - name: Install mumble-server
   become: true
@@ -140,12 +204,6 @@
   ansible.builtin.command:
     cmd: runuser -u mumble-server -- /usr/local/sbin/mumble-crew check
     stdin: "{{ _mumble_crew | to_json }}"
-  vars: &crew
-    _mumble_crew:
-      directors: "{{ mumble__directors }}"
-      admins: "{{ mumble__admins }}"
-      cameras: "{{ mumble__cameras }}"
-      passwords: "{{ _mumble_passwords }}"
   register: _mumble_check
   changed_when: false
   no_log: true
@@ -163,7 +221,6 @@
       ansible.builtin.command:
         cmd: runuser -u mumble-server -- /usr/local/sbin/mumble-crew apply
         stdin: "{{ _mumble_crew | to_json }}"
-      vars: *crew
       changed_when: true
       no_log: true
   always:
@@ -171,6 +228,31 @@
       ansible.builtin.systemd:
         name: mumble-server
         state: started
+
+# --- the voice page (hubd at voice.<domain>): who has which account, with its password. Only
+# where hubd runs (roles cobol_mgmt / cobol_dash make /etc/hubd); hubd loads it as a credential
+- name: hubd on this host
+  ansible.builtin.stat:
+    path: /etc/hubd
+  register: _mumble_hubd_dir
+
+- name: Talkback accounts for hubd's voice page
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/hubd/talkback.json
+    content: "{{ {'host': mumble__domain, 'port': mumble__port, 'people': _mumble_people.people} | to_nice_json }}\n"
+    mode: "0600"
+  register: _mumble_hubd_people
+  when: _mumble_hubd_dir.stat.isdir | default(false)
+  no_log: true
+
+- name: hubd reads it only at start
+  become: true
+  ansible.builtin.systemd:
+    name: hubd
+    state: restarted
+  when: _mumble_hubd_people is changed
+  failed_when: false
 
 # --- firewall
 - name: UFW allow Mumble

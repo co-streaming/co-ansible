@@ -280,6 +280,29 @@ csc.{{ web_proxy__domain }} {
     }
 }
 
+{% if mumble__voice_domain is defined %}
+# Talkback QR codes (roles/mumble, hubd's /voice): whoever is in a talkback group sees their own
+# Mumble account; admins get in too (a page without an account says how to get one).
+{{ mumble__voice_domain }} {
+{% if web_proxy__disable_tls | default(false) %}
+    tls internal
+{% endif %}
+    # hubd trusts these as the signed-in identity: only forward_auth may set them
+    request_header -X-Forwarded-User
+    request_header -X-Forwarded-Email
+    request_header -X-Forwarded-Groups
+
+    redir /_auth/logout https://{{ web_proxy__domain }}/_auth/logout
+
+    handle {
+        import require_group {{ ([auth__org ~ '/admin'] + (auth__talkback_groups | map(attribute='name') | map('regex_replace', '^', auth__org ~ '/') | list)) | join(',') }}
+        # one page, whatever the path: hubd's /voice
+        rewrite * /voice
+        reverse_proxy localhost:{{ cobol_dash__port | default(8098) }}
+    }
+}
+
+{% endif %}
 {% endif %}
 gfx.csc.{{ web_proxy__domain }} {
 {% if web_proxy__disable_tls | default(false) %}

@@ -32,6 +32,15 @@ mumble__cameras:
   - { name: cam1, phones: [cam1], backpacks: [cobol01] }
   - { name: cam2, phones: [cam2], backpacks: [] }
 
+# People who sign in through Casdoor: a Mumble account each for the groups talkback-director (Crew,
+# may move people) and talkback-<camera> (roles auth), named like their Casdoor user, with a
+# password derived from /etc/mumble/talkback-people.key on the hub. They get their QR code at
+# voice.<domain> (hubd). Adding someone to a group takes effect with the next --tags mumble.
+mumble__people_from_casdoor: true
+# for tests: Casdoor's users as get-users returns them, instead of asking Casdoor
+# mumble__casdoor_users: [{name: alice, groups: [co-streaming/talkback-cam1]}]
+mumble__voice_domain: "voice.{{ web_proxy__domain }}"
+
 mumble__port: 64738                   # TCP (control, voice fallback) + UDP (voice)
 mumble__max_users: 20
 mumble__bandwidth: 72000              # bit/s per client incl. packet overhead; ~40 kbit/s of Opus

@@ -73,6 +73,27 @@ when done. Only admins may move anybody; a phone can't enter Tech by itself.
 
 ## Connect
 
+### Your own account: voice.<domain>
+
+Somebody who signs in through Casdoor gets their own account and their QR code at
+`https://voice.<domain>` (hubd's voice page, broadcast-over-lte):
+
+1. An admin adds the person to a Casdoor group: `talkback-director` (an account in Crew that may
+   move people, see Tech below) or `talkback-<camera>` (an account in that camera's channel). The
+   groups are made by the auth role, one per camera of `mumble__cameras`.
+2. Deploy `--tags mumble`: the role reads Casdoor's users and makes an account per person, named
+   like their Casdoor user. Its password is derived from `/etc/mumble/talkback-people.key` on the hub
+   (`playbooks/filter_plugins/talkback.py`): nothing goes into the vault. The deploy lists who got
+   which channel, and who was skipped and why (a name Mumble refuses, a name taken by another
+   account, a blocked user).
+3. The person opens `voice.<domain>` (signed out and in again, if they were signed in before: the
+   groups are read at sign-in) and taps **Open in the Mumble app** on the phone, or scans the code.
+
+Taking someone out of the group and deploying removes the account. Changing who's in which group
+restarts the server on the deploy, like every account change (not during an event).
+
+### Shared accounts
+
 | | |
 |-|-|
 | Server / port | `csos.josefkolar.cz` / `64738` |
