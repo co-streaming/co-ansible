@@ -282,8 +282,8 @@ csc.{{ web_proxy__domain }} {
 
 {% if mumble__talk_domain is defined %}
 # Talkback (roles/mumble, hubd's /voice): anybody signed in through Casdoor, on purpose without a
-# group: they get the guest link and wait in Mumble's Guest channel, isolated, until an admin moves
-# them. An admin sees their own account instead.
+# group: they get their own account and wait in Mumble's Guest channel, isolated, until an admin
+# gives them a place. An admin sees their own account, and /admin, the admin page.
 {{ mumble__talk_domain }} {
 {% if web_proxy__disable_tls | default(false) %}
     tls internal
@@ -294,6 +294,13 @@ csc.{{ web_proxy__domain }} {
     request_header -X-Forwarded-Groups
 
     redir /_auth/logout https://{{ web_proxy__domain }}/_auth/logout
+
+    # the admin page (hubd's /voice/admin and its actions): Casdoor group admin only
+    handle /admin* {
+        import require_group {{ auth__org }}/admin
+        rewrite * /voice{uri}
+        reverse_proxy localhost:{{ cobol_dash__port | default(8098) }}
+    }
 
     handle {
         import require_login

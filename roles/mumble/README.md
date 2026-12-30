@@ -12,15 +12,16 @@ No shared accounts and nothing in the vault:
 - **Everybody else** signs in through Casdoor at `https://talk.<domain>`: hubd makes them their own
   account right then, through the server's Ice API (localhost only), under their display name, with a
   password derived on the hub and their Casdoor name as the account's e-mail. The link carries that
-  password, so any phone logs in with it. They wait in **Guest** until an admin moves them. Anybody who
+  password, so any phone logs in with it. They wait in **Guest** until an admin gives them a place. Anybody who
   passes Casdoor gets that far, strangers too: Guest is isolated, and Crew is closed to them.
 - **Backpacks** (`mumble__backpack_accounts`) log in by themselves; they wait in Guest the same way.
 - **`root`** (`mumble__root`): an account for overseeing it all, not tied to a person; every permission
   everywhere. The admins see its password on their voice page. What it changes by hand in the client
   (channels, group ACLs) a deploy puts back; the places it drags people to stay, as an admin's.
-- **The dispatcher** (inside hubd, broadcast-over-lte) watches the admins' moves and keeps where they
-  put people. Somebody who joined with the server password only (no Ice) is registered by certificate
-  on the first move; opening the page later turns that into their own account, place and all.
+- **hubd** (broadcast-over-lte) keeps where admins put people, over Ice: there is no bot account in
+  Mumble. Somebody who joined with the server password only (no Ice account) is registered by
+  certificate when placed (Mumble 1.5); opening the page later turns that into their own account,
+  place and all.
 
 ## Channels: who hears whom
 
@@ -47,20 +48,29 @@ only in their own camera and in Crew.
 
 ## Putting people where they belong
 
-An admin drags people in their Mumble client:
+On the admin page, **`https://talk.<domain>/admin`** (Casdoor group `admin`), or by a drag in the
+Mumble app:
 
-| Drag to | What happens |
-|---------|--------------|
-| a camera, Crew or Tech | The person may enter it from now on and comes back to it after every reconnect (the server does that, also when hubd is down). A guest is registered on the first move: bound to their app's certificate, the name is theirs from then on. Their earlier place is taken back. |
-| Guest | Back to the start: the place is taken back, a person is unregistered (a backpack keeps its account). |
+| | What happens |
+|-|--------------|
+| **Place** (page), or drag to a camera, Crew or Tech | The person may enter it from now on and comes back to it after every reconnect (the server does that, hubd too for another phone). Their earlier place is taken back. On the page also for somebody not connected yet: they land there. |
+| **Reset** (page) | Back to the start: the place is taken back and they go to Guest. An account bound to a certificate is removed; a Casdoor user's own and a backpack's stay. |
+| **Kick**, **Message** (page) | Disconnect somebody (not an admin); a text message to a channel (and its subchannels). |
+
+A drag works because nobody may go where they may not enter: somebody turning up in a channel other
+than Guest, their place or (placed) Crew was moved there by an admin, and hubd makes it their place
+within a second. A drag back to Guest changes nothing (they may go there themselves): **taking a place
+back is on the admin page**. The page also shows everybody's ping, whether their voice goes over TCP
+only (UDP blocked: often a bad network) and how long they've been idle; hubd says in Tech when it loses
+a backpack and when it has it again.
 
 Anybody an admin placed may also go to Crew by themselves (everybody in Crew works as a party line),
 and back to their own channel; nowhere else. Being registered isn't enough: everybody who opened the
 page is. Somebody never placed can't leave Guest. Unwanted guests:
 kick or ban them (admins may).
 
-The places live in the server's database as per-user ACL entries, written by the dispatcher over the
-Mumble protocol: they take effect at once, without a restart, and a deploy keeps them.
+The places live in the server's database as per-user ACL entries, written by hubd over Ice: they
+take effect at once, without a restart, and a deploy keeps them.
 
 ## Connect
 
@@ -71,7 +81,7 @@ Mumble protocol: they take effect at once, without a restart, and a deploy keeps
 | Admins | the same page shows their own account and password |
 | Backpacks | log in by themselves (voiced) |
 
-Admins' and the dispatcher's passwords are derived from `/etc/mumble/talkback-people.key` on the hub
+Admins' and root's passwords are derived from `/etc/mumble/talkback-people.key` on the hub
 (`playbooks/filter_plugins/talkback.py`); hubd gets them, the server password and the backpacks in
 `/etc/hubd/talkback.json` (0600). A backpack's password comes from the management tunnel's keys
 (broadcast-over-lte ADR 0008), so deploy `cobol_mgmt` first; new tunnel keys mean a new password:
@@ -82,17 +92,18 @@ passwords: the guest link only lets you into Guest; an admin's is theirs alone.
 
 ## Troubleshooting a backpack or a phone: Tech
 
-An admin drags the backpack (or a phone) to **Tech**, joins Tech too, and talks to it alone: Tech is
-linked to nothing, so Crew and the cameras hear none of it. Drag it back to its camera when done. The
+An admin places the backpack (or a phone) in **Tech** (or drags it there), joins Tech too, and talks to
+it alone: Tech is linked to nothing, so Crew and the cameras hear none of it. Place it back in its
+camera when done. The
 backpack's status page says **Tech channel** meanwhile, and its ready check warns. An admin in Tech is
 out of Crew: they don't hear the cameras until they go back.
 
 ## How it is managed
 
 - **Two writers, one database.** `mumble-crew` (this role) owns the channels, the links, the group
-  ACLs and the accounts with a password (admins, backpacks, dispatcher); everything else of that kind is
-  removed. The dispatcher owns the accounts it registered and the per-user ACL entries; `mumble-crew`
-  keeps them. It refuses a database of another Mumble version (1.6 changes the schema).
+  ACLs and the accounts with a password (admins, root, backpacks); everything else of that kind is
+  removed (the dispatcher, hubd's bot before, too). hubd owns people's accounts, the ones it bound to a
+  certificate and the per-user ACL entries; `mumble-crew` keeps them. It refuses a database of another Mumble version (1.6 changes the schema).
 - **A deploy that changes channels, group ACLs or accounts restarts the server** (clients reconnect in a
   few seconds; everybody comes back to their place). Without changes it doesn't. A new admin in Casdoor
   takes effect with the next deploy.
@@ -101,20 +112,20 @@ out of Crew: they don't hear the cameras until they go back.
 - **SuperUser** can't log in. The server password (`/etc/mumble/server-password`) is the guests'.
 - **Ice** listens on `127.0.0.1:6502` (`mumble__ice_port`) only, with the secret in
   `/etc/mumble/ice-secret` for reading and writing; hubd gets it in `talkback.json`.
-- **People's accounts** (an e-mail set) are hubd's: `mumble-crew` keeps them, and dragging somebody to
-  Guest takes back their place only.
-- **Message rate:** `messagelimit` / `messageburst` 5 / 20 per client (Mumble's 1 / 5 drops the
-  dispatcher's ACL updates silently).
+- **People's accounts** (an e-mail set) are hubd's: `mumble-crew` keeps them, and a reset takes back
+  their place only.
+- **Message rate:** `messagelimit` / `messageburst` 5 / 20 per client (Mumble's 1 / 5 drops an
+  admin's quick drags in a row).
 - **TLS:** Caddy's certificate for `web_proxy__domain`, copied hourly by `mumble-cert-sync.timer`
   and reloaded without a restart. Without Caddy's certificate the deploy and the timer fail (the backpacks
   accept only a publicly trusted one); on a new server let `web_proxy` finish first, then run
   `--tags mumble` again. Self-signed only with `web_proxy__disable_tls` (local dev).
 - **Metrics:** `mumble_up` and `mumble_users` through node_exporter's textfile collector.
-- **Backup:** the places people were put are in the database only. A lost database means dragging
+- **Backup:** the places people were put are in the database only. A lost database means placing
   everybody once more; accounts and channels come back with a deploy.
 
 ```shell
 journalctl -u mumble-server -f                     # logins, rejected passwords, moves
-journalctl -u hubd -f | grep dispatcher            # what the dispatcher did
+journalctl -u hubd -f | grep talk                  # places, the admin page's actions
 openssl s_client -connect csos.josefkolar.cz:64738 </dev/null | openssl x509 -noout -issuer -dates
 ```
