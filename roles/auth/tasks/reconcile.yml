@@ -4,45 +4,8 @@
 # converges to match. _ensure_object.yml does a plain "GET by id, create if
 # missing, update if it already exists and the call site opts in" upsert.
 
-- name: Wait for Casdoor to be ready
-  ansible.builtin.uri:
-    url: "http://localhost:{{ auth__casdoor_port }}/api/health"
-    status_code: 200
-  register: _casdoor_ready
-  until: _casdoor_ready.status == 200
-  retries: 30
-  delay: 10
-
-- name: Log in with the configured admin password
-  ansible.builtin.uri:
-    url: "http://localhost:{{ auth__casdoor_port }}/api/login"
-    method: POST
-    body_format: json
-    body:
-      username: admin
-      password: "{{ auth__admin_pass }}"
-      organization: built-in
-      application: app-built-in
-      autoSignin: false
-      type: login
-    status_code: [200, 400, 401]
-  register: _casdoor_login_configured
-  no_log: true
-
-- name: Fail when the configured admin password doesn't work
-  ansible.builtin.assert:
-    that:
-      - _casdoor_login_configured.json.status == "ok"
-    fail_msg: >-
-      Could not log in to Casdoor as built-in/admin with auth__admin_pass
-      ({{ _casdoor_login_configured.json.msg | default('') }}). Casdoor sets
-      that password only when it creates its database (initAdminPassword); if
-      it was changed in inventory afterwards, change it in the Casdoor UI too.
-
-- name: Set session cookie
-  ansible.builtin.set_fact:
-    _casdoor_cookie: "{{ _casdoor_login_configured.cookies_string }}"
-  no_log: true
+- name: Log in to Casdoor
+  ansible.builtin.import_tasks: casdoor_session.yml
 
 - name: Ensure {{ auth__org }} organization exists and matches config
   ansible.builtin.include_tasks: _ensure_object.yml
