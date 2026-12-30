@@ -17,9 +17,8 @@ Two writers share the database:
 - hubd (broadcast-over-lte) owns, live, through Ice: people's own accounts, made when they open the
   talkback page (a password, their Casdoor name as e-mail), the certificate-bound ones of people
   without one (no password), and the per-user ACL entries that say where somebody was put (hubd
-  writes them when an admin places somebody, on its admin page or by a drag in the app).
-Everything else is removed; what hubd wrote is kept. (The dispatcher, the bot hubd had in Mumble
-before, is removed as any other account with a password that isn't ours.)
+  writes them when an admin places somebody, on the talkback page or by a drag in the app).
+Everything else is removed; what hubd wrote is kept.
 
 Who hears whom follows from the links (every camera to Crew) and Speak: speech crosses a link only
 into channels where the speaker may speak. Whoever is in Crew may speak in every camera (`~in` on
