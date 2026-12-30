@@ -227,7 +227,7 @@
     label: "{{ item.name }}"
   notify: Sync Wi-Fi networks into the profiles
 
-# The hub dashboard (cobol_dash, broadcast-over-lte ADR 0009) names the file and key behind each
+# The hub dashboard (cobol_dash, cobol-hub ADR 0009) names the file and key behind each
 # value: it needs the profile before merging. hubd reads it at every poll, no restart.
 - name: Hub dashboard directory
   become: true

@@ -1,15 +1,16 @@
-# Hub dashboard for the ČOBOL backpacks (broadcast-over-lte ADR 0009, #177): hubd + its SPA at
+# Hub dashboard for the ČOBOL backpacks (cobol-hub ADR 0009, #177): hubd + its SPA at
 # cobol.<domain>, behind Casdoor (groups telemetry = read, cobol = operate, admin). Needs cobol_mgmt
 # on the same host (backpacks.json, the hub's wg-m0 key, the management tunnels).
 #
-# Built from a checkout of broadcast-over-lte next to this repo, the way csc is:
+# Built from a checkout of cobol-hub (github.com/co-streaming/cobol-hub; broadcast-over-lte until
+# 2026-12-30) next to this repo, the way csc is:
 # - hubd always on the hub, in a throwaway rust:alpine container (a static musl binary, so the
 #   host's glibc doesn't matter; the control node is arm64, the hub amd64). The cargo caches are
 #   docker volumes.
 # - the SPA (pnpm) on the control node by default, rsynced to the hub; with the `remote_build` tag
 #   (`--tags cobol_dash,remote_build`) in a node container on the hub instead, as csc's.
 cobol_dash__domain: "cobol.{{ web_proxy__domain }}"
-cobol_dash__source_dir: "{{ playbook_dir }}/../../broadcast-over-lte"
+cobol_dash__source_dir: "{{ playbook_dir }}/../../cobol-hub"
 cobol_dash__home_dir: /opt/cobol-dash
 cobol_dash__www: "{{ cobol_dash__home_dir }}/www"
 cobol_dash__port: 8098
@@ -19,7 +20,8 @@ cobol_dash__build_remote: "{{ 'remote_build' in ansible_run_tags }}"
 # control-node build only
 cobol_dash__pnpm_bin: pnpm
 
-# Links on the page: the event profile and Ansible variables in git, history in Grafana
+# Links on the page: the event profile and Ansible variables in git (the backpack's settings are in
+# broadcast-over-lte), history in Grafana
 cobol_dash__co_ansible_url: https://github.com/co-streaming/co-ansible/blob/main/
 cobol_dash__repo_url: https://github.com/co-streaming/broadcast-over-lte/blob/main/
 cobol_dash__grafana_url: "https://{{ web_proxy__domain }}/grafana/d/co-backpack"

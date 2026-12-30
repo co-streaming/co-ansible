@@ -250,7 +250,7 @@ csc.{{ web_proxy__domain }} {
 }
 
 {% if cobol_dash__domain is defined %}
-# ČOBOL hub dashboard (roles/cobol_dash, broadcast-over-lte ADR 0009): any of the three groups gets
+# ČOBOL hub dashboard (roles/cobol_dash, cobol-hub ADR 0009): any of the three groups gets
 # in; hubd maps them to viewer / operator / admin and checks every request itself. The gate sits
 # inside each handle: outside, Caddy's directive order would put it after them.
 {{ cobol_dash__domain }} {

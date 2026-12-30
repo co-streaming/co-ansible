@@ -1,4 +1,4 @@
-# Hub dashboard (broadcast-over-lte ADR 0009): build hubd and the SPA on the hub, install, run.
+# Hub dashboard (cobol-hub ADR 0009): build hubd and the SPA on the hub, install, run.
 - name: Packages hubd calls (snapshots, tunnels)
   become: true
   ansible.builtin.apt:
@@ -18,7 +18,7 @@
     - "{{ cobol_dash__www }}"
     - /etc/hubd
 
-- name: Synchronize broadcast-over-lte (the workspace, without what the build doesn't need)
+- name: Synchronize cobol-hub (the workspace, without what the build doesn't need)
   synchronize:
     src: "{{ cobol_dash__source_dir }}/"
     dest: "{{ cobol_dash__home_dir }}/src/"
@@ -34,6 +34,7 @@
       - "--exclude=/lab-results"
       - "--exclude=/spikes"
       - "--exclude=/scripts"
+      - "--exclude=/lab"
       - "--exclude=tests-*"
   delegate_to: localhost
 

@@ -1,6 +1,6 @@
 # cobol_dash: hub dashboard for the ČOBOL backpacks
 
-`hubd` and its SPA (broadcast-over-lte ADR 0009, #177) at `https://cobol.<domain>`. It shows
+`hubd` and its SPA ([cobol-hub](https://github.com/co-streaming/cobol-hub) ADR 0009, broadcast-over-lte #177) at `https://cobol.<domain>`. It shows
 every backpack, what the hub actually receives on `<bp>/1-5` (snapshots), and the actions by
 Casdoor group:
 
@@ -18,7 +18,7 @@ Every action goes to `/var/lib/hubd/audit.jsonl` (shown on the Audit page).
 - `stream_proxy`: mediamtx metrics on `localhost:9998`, RTSP on `localhost:8554`.
 - `auth`: Casdoor and forward-auth. The group `cobol` is created from `auth__groups`, and people
   are added to it by hand.
-- Docker on the host (as for csc), a checkout of broadcast-over-lte next to this repo
+- Docker on the host (as for csc), a checkout of [cobol-hub](https://github.com/co-streaming/cobol-hub) next to this repo (`../cobol-hub`)
   (`cobol_dash__source_dir`), and pnpm on the control node (`corepack enable`).
 - DNS: `cobol.<domain>` → the host. Caddy gets the certificate.
 

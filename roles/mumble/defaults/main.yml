@@ -3,7 +3,7 @@
 #
 # No shared accounts. Admins come from Casdoor (group `admin`), backpacks from the management
 # network, everybody else signs in at talk.<domain> and waits in Guest until an admin gives them a
-# place (talk.<domain>/admin, or a drag in the app); hubd (broadcast-over-lte) keeps it, over Ice.
+# place (talk.<domain>/admin, or a drag in the app); hubd (cobol-hub) keeps it, over Ice.
 mumble__enabled: true
 
 # One channel per camera under Crew: cam01 … cam<N>. An operator there hears the director (and the
