@@ -1,15 +1,15 @@
 """Talkback accounts on the hub's Mumble server that come from Casdoor (role mumble).
 
 Admins (Casdoor group `admin`) get a static account each, named like their Casdoor user (what
-forward_auth puts into `X-Forwarded-User`, so hubd's voice page finds it). Everybody else joins as a
-guest; the dispatcher (hubd) registers them when an admin moves them (role mumble's README).
+forward_auth puts into `X-Forwarded-User`, so hubd's voice page finds it). Everybody else gets their
+own account from hubd (through Ice) and a place when an admin gives them one (role mumble's README).
 Passwords are derived on the hub from a key that never leaves it:
 
     HKDF-SHA256(key, salt "cobol-talkback-v1", info "person:<name>") -> 16 bytes as hex
 
     {{ casdoor_users | talkback_admins(org, reserved_names, key_hex) }}
     {{ casdoor_users | talkback_names(reserved_names) }}
-    {{ key_hex | talkback_person_secret('dispatcher') }}
+    {{ key_hex | talkback_person_secret('root') }}
 """
 import hashlib
 import hmac

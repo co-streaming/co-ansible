@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Managed by Ansible (co-ansible mumble): channels, accounts and ACLs in mumble-server's database.
-"""mumble-crew check|apply, with {cameras, admins, root, backpacks, dispatcher, passwords} as JSON on stdin.
+"""mumble-crew check|apply, with {cameras, admins, root, backpacks, passwords} as JSON on stdin.
 
 `check` prints "ok" or "differs" and may run next to the server. `apply` needs the server stopped:
 it loads channels and ACLs only at start.
@@ -13,15 +13,17 @@ Root          nobody but admins
 
 Two writers share the database:
 - this script owns the channels, the links, the group ACLs and the accounts with a password (the
-  admins, root, the backpacks, the dispatcher);
-- the dispatcher (hubd, broadcast-over-lte) owns, live through the Mumble protocol, the accounts it
-  registered (people, bound to their certificate, no password) and the per-user ACL entries that say
-  where somebody was put. It writes them when an admin moves somebody.
-Everything else is removed; what the dispatcher wrote is kept.
+  admins, root, the backpacks);
+- hubd (broadcast-over-lte) owns, live, through Ice: people's own accounts, made when they open the
+  talkback page (a password, their Casdoor name as e-mail), the certificate-bound ones of people
+  without one (no password), and the per-user ACL entries that say where somebody was put (hubd
+  writes them when an admin places somebody, on its admin page or by a drag in the app).
+Everything else is removed; what hubd wrote is kept. (The dispatcher, the bot hubd had in Mumble
+before, is removed as any other account with a password that isn't ours.)
 
 Who hears whom follows from the links (every camera to Crew) and Speak: speech crosses a link only
 into channels where the speaker may speak. Whoever is in Crew may speak in every camera (`~in` on
-Crew, evaluated in Crew), an operator only in their own camera (the dispatcher's entry) and in Crew.
+Crew, evaluated in Crew), an operator only in their own camera (hubd's entry) and in Crew.
 """
 import hashlib
 import json
@@ -65,10 +67,9 @@ def sync(db, want):
     cameras = list(want["cameras"])
     admins = list(want["admins"])
     packs = list(want["backpacks"])
-    bot = want["dispatcher"]
     # an account for overseeing it all: every permission everywhere (an admin, and more)
     root = want.get("root")
-    static = admins + ([root] if root else []) + packs + [bot]
+    static = admins + ([root] if root else []) + packs
     if len({a.lower() for a in static}) != len(static) or "superuser" in {a.lower() for a in static}:
         sys.exit("account names must be unique, and SuperUser is reserved")
     if RESERVED & set(cameras) or len(set(cameras)) != len(cameras):
@@ -106,17 +107,20 @@ def sync(db, want):
         db.execute("DELETE FROM config WHERE server_id = ? AND key = 'defaultchannel'", (SERVER,))
         db.execute("INSERT INTO config (server_id, key, value) VALUES (?, 'defaultchannel', ?)", (SERVER, str(guest)))
 
-    # accounts with a password are ours: create, update, remove. Without one, the dispatcher's.
+    # accounts with a password and no e-mail are ours: create, update, remove. With an e-mail, a
+    # Casdoor user's own (hubd made it through Ice); without a password, one hubd bound to a certificate.
     current = {r[0]: r[1:] for r in db.execute(
         "SELECT name, user_id, pw, salt, kdfiterations, lastchannel FROM users WHERE server_id = ? AND user_id > 0",
         (SERVER,))}
-    ours = {name for name, r in current.items() if r[1]}
+    emailed = {r[0] for r in db.execute(
+        "SELECT user_id FROM user_info WHERE server_id = ? AND key = ? AND value <> ''", (SERVER, KEY_EMAIL))}
+    ours = {name for name, r in current.items() if r[1] and r[0] not in emailed}
     user = assign_ids(static, {name: r[0] for name, r in current.items()})
     iterations = int(db.execute("SELECT value FROM meta WHERE keystring = 'pbkdf2_iterations'").fetchone()[0])
     for name in ours - user.keys():
         changed = True
         db.execute("DELETE FROM users WHERE server_id = ? AND user_id = ?", (SERVER, current[name][0]))
-    home = {a: crew for a in admins} | ({root: crew} if root else {}) | {bot: 0}
+    home = {a: crew for a in admins} | ({root: crew} if root else {})
     for name in static:
         uid = user[name]
         password = want["passwords"][name]
@@ -132,7 +136,7 @@ def sync(db, want):
             # the server also lets in the certificate that last used the old password: forget it
             db.execute("DELETE FROM user_info WHERE server_id = ? AND user_id = ? AND key IN (?,?)",
                        (SERVER, uid, KEY_EMAIL, KEY_HASH))
-        # admins and the dispatcher start at home; a backpack where the dispatcher put it
+        # admins and root start in Crew; a backpack where hubd put it
         want_last = home.get(name, last if last in channel.values() else guest)
         if last != want_last:
             db.execute("UPDATE users SET lastchannel = ? WHERE server_id = ? AND user_id = ?",
@@ -151,8 +155,7 @@ def sync(db, want):
                    (SERVER,))
 
     # groups, on Root
-    groups = {"admins": admins + ([root] if root else []), "root": [root] if root else [], "backpacks": packs,
-              "dispatcher": [bot]}
+    groups = {"admins": admins + ([root] if root else []), "root": [root] if root else [], "backpacks": packs}
     desired = {(g, user[a]) for g, members in groups.items() for a in members} | {(g, None) for g in groups}
     have = rows(db, "SELECT g.name, m.user_id FROM groups g LEFT JOIN group_members m USING (group_id) "
                     "WHERE g.server_id = ?")
@@ -167,16 +170,16 @@ def sync(db, want):
                            [(gid, SERVER, user[a]) for a in members])
 
     # group ACLs, in order per channel: (channel, group, here, subchannels, grant, revoke).
-    # Nobody but admins may enter Root. Guest is open to all (where they land), Crew to every
-    # registered account (`auth`: admins, backpacks, people the dispatcher registered).
+    # Nobody but admins may enter Root. Guest is open to all (where they land). Crew: whoever an
+    # admin placed somewhere may enter it (hubd's per-user entry), and every registered
+    # account in it may speak; being registered isn't enough to enter (anybody signed in is).
     acl = {
         0: [("all", 1, 1, 0, ENTER | TALK | LISTEN | TEMP),
             ("admins", 1, 1, ENTER | TALK | LISTEN | MUTE | MOVE | KICK | BAN, 0),
-            ("dispatcher", 1, 1, ENTER | WRITE | MOVE | REGISTER | KICK, 0),
             # root: everything Mumble has, everywhere (edit ACLs and channels in the client too; a
             # deploy puts the channels and group ACLs back as configured)
             ("root", 1, 1, ALL, 0)],
-        crew: [("auth", 1, 0, ENTER | TALK, 0),
+        crew: [("auth", 1, 0, TALK, 0),
                # whoever is in Crew may speak in every camera (evaluated in Crew, not the camera)
                ("~in", 0, 1, TALK, 0)],
         guest: [("all", 1, 0, ENTER | TALK, 0)],
@@ -194,7 +197,7 @@ def sync(db, want):
             users_acl.setdefault(cid, []).append((uid, here, sub, grant, revoke))
     if {c: v for c, v in have_acl.items() if v} != acl:
         changed = True
-    # rewrite in one go: ours first in each channel, then the dispatcher's, priorities renumbered
+    # rewrite in one go: ours first in each channel, then hubd's, priorities renumbered
     db.execute("DELETE FROM acl WHERE server_id = ?", (SERVER,))
     out = []
     for cid in sorted(set(acl) | set(users_acl)):

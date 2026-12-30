@@ -25,7 +25,7 @@
     - item.value in _mumble_pubkeys
   no_log: true
 
-# --- the admins from Casdoor and the dispatcher: passwords derived from a key that stays on the hub
+# --- the admins from Casdoor and root: passwords derived from a key that stays on the hub
 # (playbooks/filter_plugins/talkback.py). Everybody else is a guest (README).
 - name: Directory for the key
   become: true
@@ -68,7 +68,7 @@
     _mumble_admins: >-
       {{ (mumble__casdoor_users | default(_mumble_casdoor_answer.json.data | default([], true)))
          | talkback_admins(auth__org | default('co-streaming'),
-                           (mumble__backpack_accounts | list) + [mumble__dispatcher, mumble__root],
+                           (mumble__backpack_accounts | list) + [mumble__root],
                            _mumble_people_key.content | b64decode, mumble__admin_group) }}
   no_log: true
 
@@ -82,12 +82,10 @@
       cameras: "{{ mumble__cameras }}"
       admins: "{{ _mumble_admins.passwords | list | sort }}"
       backpacks: "{{ mumble__backpack_accounts | list }}"
-      dispatcher: "{{ mumble__dispatcher }}"
       root: "{{ mumble__root }}"
       passwords: >-
         {{ _mumble_admins.passwords
-           | combine({mumble__dispatcher: _mumble_people_key.content | b64decode | talkback_person_secret(mumble__dispatcher),
-                      mumble__root: _mumble_people_key.content | b64decode | talkback_person_secret(mumble__root)})
+           | combine({mumble__root: _mumble_people_key.content | b64decode | talkback_person_secret(mumble__root)})
            | combine(_mumble_passwords) }}
   no_log: true
 
@@ -99,7 +97,7 @@
       mumble__backpack_accounts and cobol_mgmt__backpacks, and the hub's keys (--tags cobol_mgmt).
     quiet: true
   vars:
-    _mumble_accounts: "{{ _mumble_crew.admins + _mumble_crew.backpacks + [_mumble_crew.dispatcher, _mumble_crew.root] }}"
+    _mumble_accounts: "{{ _mumble_crew.admins + _mumble_crew.backpacks + [_mumble_crew.root] }}"
     _mumble_missing: "{{ _mumble_accounts | reject('in', _mumble_crew.passwords.keys() | list) | list }}"
 
 - name: Install mumble-server
@@ -160,6 +158,20 @@
   ansible.builtin.slurp:
     src: /etc/mumble/server-password
   register: _mumble_server_password
+  no_log: true
+
+# Ice (localhost only) for hubd: people's own accounts. The secret stays on the host too.
+- name: Generate the Ice secret
+  become: true
+  ansible.builtin.shell: umask 077 && openssl rand -hex 24 > /etc/mumble/ice-secret
+  args:
+    creates: /etc/mumble/ice-secret
+
+- name: Read the Ice secret
+  become: true
+  ansible.builtin.slurp:
+    src: /etc/mumble/ice-secret
+  register: _mumble_ice_secret
   no_log: true
 
 - name: Server config
@@ -235,7 +247,7 @@
     path: /etc/hubd
   register: _mumble_hubd_dir
 
-- name: Talkback accounts for hubd's voice page and dispatcher
+- name: Talkback accounts for hubd's voice page, places and admin page
   become: true
   ansible.builtin.copy:
     dest: /etc/hubd/talkback.json
@@ -246,7 +258,6 @@
       host: "{{ mumble__domain }}"
       port: "{{ mumble__port | int }}"
       server_password: "{{ _mumble_server_password.content | b64decode | trim }}"
-      dispatcher: { user: "{{ mumble__dispatcher }}", password: "{{ _mumble_crew.passwords[mumble__dispatcher] }}" }
       root: { user: "{{ mumble__root }}", password: "{{ _mumble_crew.passwords[mumble__root] }}" }
       # by Casdoor name: their Mumble name and password
       admins: "{{ _mumble_admins.admins }}"
@@ -254,6 +265,9 @@
       names: "{{ _mumble_admins.names }}"
       backpacks: "{{ mumble__backpack_accounts | list }}"
       guest: Guest
+      # people's own accounts and places: hubd keeps them through Ice, passwords derived from the same key
+      ice: { endpoint: "127.0.0.1:{{ mumble__ice_port }}", secret: "{{ _mumble_ice_secret.content | b64decode | trim }}" }
+      people_key: "{{ _mumble_people_key.content | b64decode | trim }}"
   register: _mumble_hubd_people
   when: _mumble_hubd_dir.stat.isdir | default(false)
   no_log: true
