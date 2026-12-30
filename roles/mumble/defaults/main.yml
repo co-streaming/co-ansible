@@ -53,7 +53,9 @@ mumble__talk_aliases:
 mumble__message_limit: 5
 mumble__message_burst: 20
 
-mumble__port: 64738                   # TCP (control, voice fallback) + UDP (voice)
+mumble__port: 64738
+# Ice (the admin interface), on 127.0.0.1 only: hubd makes people's own accounts through it
+mumble__ice_port: 6502                   # TCP (control, voice fallback) + UDP (voice)
 mumble__max_users: 20
 mumble__bandwidth: 72000              # bit/s per client incl. packet overhead; ~40 kbit/s of Opus
 

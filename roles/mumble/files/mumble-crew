@@ -14,9 +14,10 @@ Root          nobody but admins
 Two writers share the database:
 - this script owns the channels, the links, the group ACLs and the accounts with a password (the
   admins, root, the backpacks, the dispatcher);
-- the dispatcher (hubd, broadcast-over-lte) owns, live through the Mumble protocol, the accounts it
-  registered (people, bound to their certificate, no password) and the per-user ACL entries that say
-  where somebody was put. It writes them when an admin moves somebody.
+- hubd (broadcast-over-lte) owns, live: people's own accounts, made through Ice when they open the
+  talkback page (a password, their Casdoor name as e-mail), the dispatcher's certificate-bound ones
+  (no password), and the per-user ACL entries that say where somebody was put (the dispatcher writes
+  them when an admin moves somebody).
 Everything else is removed; what the dispatcher wrote is kept.
 
 Who hears whom follows from the links (every camera to Crew) and Speak: speech crosses a link only
@@ -106,11 +107,14 @@ def sync(db, want):
         db.execute("DELETE FROM config WHERE server_id = ? AND key = 'defaultchannel'", (SERVER,))
         db.execute("INSERT INTO config (server_id, key, value) VALUES (?, 'defaultchannel', ?)", (SERVER, str(guest)))
 
-    # accounts with a password are ours: create, update, remove. Without one, the dispatcher's.
+    # accounts with a password and no e-mail are ours: create, update, remove. With an e-mail, a
+    # Casdoor user's own (hubd made it through Ice); without a password, the dispatcher's.
     current = {r[0]: r[1:] for r in db.execute(
         "SELECT name, user_id, pw, salt, kdfiterations, lastchannel FROM users WHERE server_id = ? AND user_id > 0",
         (SERVER,))}
-    ours = {name for name, r in current.items() if r[1]}
+    emailed = {r[0] for r in db.execute(
+        "SELECT user_id FROM user_info WHERE server_id = ? AND key = ? AND value <> ''", (SERVER, KEY_EMAIL))}
+    ours = {name for name, r in current.items() if r[1] and r[0] not in emailed}
     user = assign_ids(static, {name: r[0] for name, r in current.items()})
     iterations = int(db.execute("SELECT value FROM meta WHERE keystring = 'pbkdf2_iterations'").fetchone()[0])
     for name in ours - user.keys():
@@ -167,8 +171,9 @@ def sync(db, want):
                            [(gid, SERVER, user[a]) for a in members])
 
     # group ACLs, in order per channel: (channel, group, here, subchannels, grant, revoke).
-    # Nobody but admins may enter Root. Guest is open to all (where they land), Crew to every
-    # registered account (`auth`: admins, backpacks, people the dispatcher registered).
+    # Nobody but admins may enter Root. Guest is open to all (where they land). Crew: whoever an
+    # admin placed somewhere may enter it (the dispatcher's per-user entry), and every registered
+    # account in it may speak; being registered isn't enough to enter (anybody signed in is).
     acl = {
         0: [("all", 1, 1, 0, ENTER | TALK | LISTEN | TEMP),
             ("admins", 1, 1, ENTER | TALK | LISTEN | MUTE | MOVE | KICK | BAN, 0),
@@ -176,7 +181,7 @@ def sync(db, want):
             # root: everything Mumble has, everywhere (edit ACLs and channels in the client too; a
             # deploy puts the channels and group ACLs back as configured)
             ("root", 1, 1, ALL, 0)],
-        crew: [("auth", 1, 0, ENTER | TALK, 0),
+        crew: [("auth", 1, 0, TALK, 0),
                # whoever is in Crew may speak in every camera (evaluated in Crew, not the camera)
                ("~in", 0, 1, TALK, 0)],
         guest: [("all", 1, 0, ENTER | TALK, 0)],

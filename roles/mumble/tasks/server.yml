@@ -162,6 +162,20 @@
   register: _mumble_server_password
   no_log: true
 
+# Ice (localhost only) for hubd: people's own accounts. The secret stays on the host too.
+- name: Generate the Ice secret
+  become: true
+  ansible.builtin.shell: umask 077 && openssl rand -hex 24 > /etc/mumble/ice-secret
+  args:
+    creates: /etc/mumble/ice-secret
+
+- name: Read the Ice secret
+  become: true
+  ansible.builtin.slurp:
+    src: /etc/mumble/ice-secret
+  register: _mumble_ice_secret
+  no_log: true
+
 - name: Server config
   become: true
   ansible.builtin.template:
@@ -254,6 +268,9 @@
       names: "{{ _mumble_admins.names }}"
       backpacks: "{{ mumble__backpack_accounts | list }}"
       guest: Guest
+      # people's own accounts: hubd makes them through Ice, passwords derived from the same key
+      ice: { endpoint: "127.0.0.1:{{ mumble__ice_port }}", secret: "{{ _mumble_ice_secret.content | b64decode | trim }}" }
+      people_key: "{{ _mumble_people_key.content | b64decode | trim }}"
   register: _mumble_hubd_people
   when: _mumble_hubd_dir.stat.isdir | default(false)
   no_log: true

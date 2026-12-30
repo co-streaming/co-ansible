@@ -9,15 +9,18 @@ No shared accounts and nothing in the vault:
 
 - **Admins** are the Casdoor group `admin` (`mumble__admin_group`): an account each, named like their
   Casdoor user, made on the deploy.
-- **Everybody else** signs in through Casdoor at `https://talk.<domain>`, gets the guest link and
-  waits in **Guest** until an admin moves them. Anybody who passes Casdoor gets that far, strangers too:
-  Guest is isolated.
+- **Everybody else** signs in through Casdoor at `https://talk.<domain>`: hubd makes them their own
+  account right then, through the server's Ice API (localhost only), under their display name, with a
+  password derived on the hub and their Casdoor name as the account's e-mail. The link carries that
+  password, so any phone logs in with it. They wait in **Guest** until an admin moves them. Anybody who
+  passes Casdoor gets that far, strangers too: Guest is isolated, and Crew is closed to them.
 - **Backpacks** (`mumble__backpack_accounts`) log in by themselves; they wait in Guest the same way.
 - **`root`** (`mumble__root`): an account for overseeing it all, not tied to a person; every permission
   everywhere. The admins see its password on their voice page. What it changes by hand in the client
   (channels, group ACLs) a deploy puts back; the places it drags people to stay, as an admin's.
-- **The dispatcher** (inside hubd, broadcast-over-lte) watches the admins' moves: it registers a guest
-  when an admin first moves them, and keeps where they were put.
+- **The dispatcher** (inside hubd, broadcast-over-lte) watches the admins' moves and keeps where they
+  put people. Somebody who joined with the server password only (no Ice) is registered by certificate
+  on the first move; opening the page later turns that into their own account, place and all.
 
 ## Channels: who hears whom
 
@@ -51,8 +54,9 @@ An admin drags people in their Mumble client:
 | a camera, Crew or Tech | The person may enter it from now on and comes back to it after every reconnect (the server does that, also when hubd is down). A guest is registered on the first move: bound to their app's certificate, the name is theirs from then on. Their earlier place is taken back. |
 | Guest | Back to the start: the place is taken back, a person is unregistered (a backpack keeps its account). |
 
-Anybody registered may also go to Crew by themselves (everybody in Crew works as a party line), and
-back to their own channel; nowhere else. An unregistered guest can't leave Guest. Unwanted guests:
+Anybody an admin placed may also go to Crew by themselves (everybody in Crew works as a party line),
+and back to their own channel; nowhere else. Being registered isn't enough: everybody who opened the
+page is. Somebody never placed can't leave Guest. Unwanted guests:
 kick or ban them (admins may).
 
 The places live in the server's database as per-user ACL entries, written by the dispatcher over the
@@ -63,7 +67,7 @@ Mumble protocol: they take effect at once, without a restart, and a deploy keeps
 | | |
 |-|-|
 | Server / port | `csos.josefkolar.cz` / `64738` |
-| Guests | `https://talk.<domain>`: the guest link (their display name and the server password); voice.<domain> and talkback.<domain> redirect there |
+| People | `https://talk.<domain>`: their own account (display name, password derived on the hub); voice.<domain> and talkback.<domain> redirect there. Without Ice: the guest link (the server password) |
 | Admins | the same page shows their own account and password |
 | Backpacks | log in by themselves (voiced) |
 
@@ -95,6 +99,10 @@ out of Crew: they don't hear the cameras until they go back.
 - **Changing a password** also forgets the client certificate that used the old one; Mumble would
   otherwise keep letting it in.
 - **SuperUser** can't log in. The server password (`/etc/mumble/server-password`) is the guests'.
+- **Ice** listens on `127.0.0.1:6502` (`mumble__ice_port`) only, with the secret in
+  `/etc/mumble/ice-secret` for reading and writing; hubd gets it in `talkback.json`.
+- **People's accounts** (an e-mail set) are hubd's: `mumble-crew` keeps them, and dragging somebody to
+  Guest takes back their place only.
 - **Message rate:** `messagelimit` / `messageburst` 5 / 20 per client (Mumble's 1 / 5 drops the
   dispatcher's ACL updates silently).
 - **TLS:** Caddy's certificate for `web_proxy__domain`, copied hourly by `mumble-cert-sync.timer`
