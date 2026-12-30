@@ -48,19 +48,19 @@ only in their own camera and in Crew.
 
 ## Putting people where they belong
 
-On the admin page, **`https://talk.<domain>/admin`** (Casdoor group `admin`), or by a drag in the
-Mumble app:
+On the talkback page, **`https://talk.<domain>`**, an admin (Casdoor group `admin`) sees everybody's
+places above their own link; or by a drag in the Mumble app:
 
 | | What happens |
 |-|--------------|
-| **Place** (page), or drag to a camera, Crew or Tech | The person may enter it from now on and comes back to it after every reconnect (the server does that, hubd too for another phone). Their earlier place is taken back. On the page also for somebody not connected yet: they land there. |
-| **Reset** (page) | Back to the start: the place is taken back and they go to Guest. An account bound to a certificate is removed; a Casdoor user's own and a backpack's stay. |
-| **Kick**, **Message** (page) | Disconnect somebody (not an admin); a text message to a channel (and its subchannels). |
+| **Place**, or drag to a camera, Crew or Tech | The person may enter it from now on and comes back to it after every reconnect (the server does that, hubd too for another phone). Their earlier place is taken back. On the page also for somebody not connected yet: they land there. |
+| **Reset**  | Back to the start: the place is taken back and they go to Guest. An account bound to a certificate is removed; a Casdoor user's own and a backpack's stay. |
+| **Kick**, **Message**  | Disconnect somebody (not an admin); a text message to a channel (and its subchannels). |
 
 A drag works because nobody may go where they may not enter: somebody turning up in a channel other
 than Guest, their place or (placed) Crew was moved there by an admin, and hubd makes it their place
 within a second. A drag back to Guest changes nothing (they may go there themselves): **taking a place
-back is on the admin page**. The page also shows everybody's ping, whether their voice goes over TCP
+back is on the talkback page (Reset)**. The admins' part also shows everybody's ping, whether their voice goes over TCP
 only (UDP blocked: often a bad network) and how long they've been idle; hubd says in Tech when it loses
 a backpack and when it has it again.
 
