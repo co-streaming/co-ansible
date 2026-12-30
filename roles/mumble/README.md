@@ -18,7 +18,7 @@ No shared accounts and nothing in the vault:
 - **`root`** (`mumble__root`): an account for overseeing it all, not tied to a person; every permission
   everywhere. The admins see its password on their voice page. What it changes by hand in the client
   (channels, group ACLs) a deploy puts back; the places it drags people to stay, as an admin's.
-- **hubd** (broadcast-over-lte) keeps where admins put people, over Ice: there is no bot account in
+- **hubd** ([cobol-hub](https://github.com/co-streaming/cobol-hub)) keeps where admins put people, over Ice: there is no bot account in
   Mumble. Somebody who joined with the server password only (no Ice account) is registered by
   certificate when placed (Mumble 1.5); opening the page later turns that into their own account,
   place and all.
