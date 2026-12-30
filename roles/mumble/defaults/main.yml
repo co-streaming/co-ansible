@@ -2,8 +2,8 @@
 # How it fits together, the channels and how somebody joins: roles/mumble/README.md.
 #
 # No shared accounts. Admins come from Casdoor (group `admin`), backpacks from the management
-# network, everybody else signs in at talk.<domain> and waits in Guest as a guest until an admin
-# moves them; the dispatcher (hubd, broadcast-over-lte) remembers where.
+# network, everybody else signs in at talk.<domain> and waits in Guest until an admin gives them a
+# place (talk.<domain>/admin, or a drag in the app); hubd (broadcast-over-lte) keeps it, over Ice.
 mumble__enabled: true
 
 # One channel per camera under Crew: cam01 … cam<N>. An operator there hears the director (and the
@@ -29,9 +29,6 @@ mumble__admins_from_casdoor: true
 mumble__backpack_accounts:
   cobol01: cobol01
 
-# The dispatcher's account (hubd): registers people and keeps where admins put them
-mumble__dispatcher: dispatcher
-
 # An account for overseeing it all, not tied to anybody's Casdoor login: every permission in every
 # channel (move, kick, ban, listen anywhere, edit ACLs and channels in the client). Starts in Crew.
 # Its password is derived on the hub and shown to the admins on their voice page.
@@ -49,12 +46,13 @@ mumble__talk_aliases:
   - "talkback.{{ web_proxy__domain }}"
 
 # A client's messages per second and burst before the server drops them silently (Mumble's own
-# 1 / 5 is too tight for the dispatcher, which updates two channels' ACLs per move)
+# 1 / 5 drops an admin's quick drags in a row)
 mumble__message_limit: 5
 mumble__message_burst: 20
 
 mumble__port: 64738
-# Ice (the admin interface), on 127.0.0.1 only: hubd makes people's own accounts through it
+# Ice (the admin interface), on 127.0.0.1 only: hubd makes people's own accounts and keeps their
+# places through it
 mumble__ice_port: 6502                   # TCP (control, voice fallback) + UDP (voice)
 mumble__max_users: 20
 mumble__bandwidth: 72000              # bit/s per client incl. packet overhead; ~40 kbit/s of Opus
