@@ -102,7 +102,7 @@ out of Crew: they don't hear the cameras until they go back.
 
 - **Two writers, one database.** `mumble-crew` (this role) owns the channels, the links, the group
   ACLs and the accounts with a password (admins, root, backpacks); everything else of that kind is
-  removed (the dispatcher, hubd's bot before, too). hubd owns people's accounts, the ones it bound to a
+  removed. hubd owns people's accounts, the ones it bound to a
   certificate and the per-user ACL entries; `mumble-crew` keeps them. It refuses a database of another Mumble version (1.6 changes the schema).
 - **A deploy that changes channels, group ACLs or accounts restarts the server** (clients reconnect in a
   few seconds; everybody comes back to their place). Without changes it doesn't. A new admin in Casdoor
