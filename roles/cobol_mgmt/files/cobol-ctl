@@ -16,7 +16,8 @@
                                               `all stream start`, `all ssh uptime` (stop / reboot ask first)
   cobol-ctl settings <bp>                     the operator's settings with their source
   cobol-ctl layers   <bp>                     hub profile, overrides, effective (admin)
-  cobol-ctl set      <bp> <key> <value>       an override: delay low|balanced|safe, resolution 1080p|720p,
+  cobol-ctl set      <bp> <key> <value>       an override: delay <ms>|ultra|low|balanced|safe (200-8000 ms),
+                                              fps <10-60> (keeps the keyframe interval), resolution 1080p|720p,
                                               input.hdmi on|off, mute.cam2 on|off, bitrate.hdmi low|medium|high,
                                               wifi hotspot|uplink|auto, or any allowlisted STREAMD_* variable (admin)
   cobol-ctl reset    <bp> [key]               clear one override, or all of them
