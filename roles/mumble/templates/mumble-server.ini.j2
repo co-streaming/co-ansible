@@ -9,12 +9,21 @@ sslKey=/etc/mumble/tls/key.pem
 
 ; name of the root channel (not a registration in the public server list)
 registerName=co-streaming
-welcometext="Hold push-to-talk to speak."
+welcometext="New here? You wait in Guest until an admin moves you to your camera. Hold push-to-talk to speak."
 suggestPushToTalk=true
 
-; everyone comes back to their own channel, or to Crew (see mumble-crew)
+; everyone comes back to where an admin put them (they may enter it); anybody new lands in Guest,
+; which mumble-crew sets in the database (this value is overridden there)
 rememberchannel=true
 defaultchannel=1
+
+; user names may hold spaces: people show up as their Casdoor display name (Josef Kolář). Mumble's
+; default without the space; \w is any script's letters and digits
+username=[-=\\w\\[\\]\\{\\}\\(\\)\\@\\|\\. ]+
+
+; an admin may drag several people in a row
+messagelimit={{ mumble__message_limit }}
+messageburst={{ mumble__message_burst }}
 
 ; a phone on bad LTE reconnects often: only failed logins count towards the ban
 autobanSuccessfulConnections=false
@@ -22,8 +31,13 @@ autobanSuccessfulConnections=false
 ; answers to unencrypted pings: mumble-metrics counts users with them
 allowping=true
 
-; no admin interfaces, no LAN announcement; the log goes to the journal, not to the database
-ice=
+; Ice, the admin interface, on localhost only: hubd makes people's own accounts through it
+; (broadcast-over-lte crates/mumble-ice). Every call needs the secret, reading too.
+ice="tcp -h 127.0.0.1 -p {{ mumble__ice_port }}"
+icesecretwrite={{ _mumble_ice_secret.content | b64decode | trim }}
+icesecretread={{ _mumble_ice_secret.content | b64decode | trim }}
+
+; no LAN announcement; the log goes to the journal, not to the database
 bonjour=false
 logfile=
 logdays=-1

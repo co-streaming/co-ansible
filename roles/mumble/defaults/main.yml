@@ -1,38 +1,59 @@
 # Return audio for the camera operators: Mumble server (broadcast-over-lte ADR 0005, #39).
-# How it fits together and how to connect a phone: roles/mumble/README.md.
+# How it fits together, the channels and how somebody joins: roles/mumble/README.md.
 #
-# People's passwords come from the vault, one per account below. Without `credentials.mumble` the
-# role does nothing:
-#   credentials:
-#     mumble:
-#       - { user: director, pass: ... }
-#       - { user: cam1, pass: ... }
-mumble__passwords: "{{ (credentials | default({})).mumble | default([]) | items2dict(key_name='user', value_name='pass') }}"
+# No shared accounts. Admins come from Casdoor (group `admin`), backpacks from the management
+# network, everybody else signs in at talk.<domain> and waits in Guest until an admin gives them a
+# place (talk.<domain>/admin, or a drag in the app); hubd (broadcast-over-lte) keeps it, over Ice.
+mumble__enabled: true
 
-# Accounts in the Crew channel: they hear every camera, and talk to all of them or whisper to one.
-mumble__directors: [director]
+# One channel per camera under Crew: cam01 … cam<N>. An operator there hears the director (and the
+# others in that channel), not the other cameras.
+mumble__camera_count: 10
+mumble__cameras: "{{ query('sequence', 'start=1 end=' ~ mumble__camera_count ~ ' format=cam%02d') }}"
 
-# Troubleshooting: admins may move anybody (a backpack, a phone) to the channel Tech and back, and
-# talk to them there alone: Tech is linked to nothing, so Crew and the cameras don't hear it. A
-# director can be one; an account that is only an admin needs a password in credentials.mumble and
-# starts in Tech.
-mumble__admins: [director]
+# Names in Mumble: people's Casdoor display names (Josef Kolář), not their e-mail, made unique;
+# somebody who signed up after the last deploy is offered the part of their e-mail before @.
+#
+# Admins: everybody in this Casdoor group gets an account under that name, its
+# password derived on the hub (/etc/mumble/talkback-people.key), shown on their voice page. They may
+# move anybody anywhere, kick and ban. A change in the group takes effect with the next --tags mumble.
+mumble__admin_group: admin
+mumble__admins_from_casdoor: true
+# for tests: Casdoor's users as get-users returns them, instead of asking Casdoor
+# mumble__casdoor_users: [{name: alice, groups: [co-streaming/admin]}]
 
-# Backpack accounts: {account: backpack in cobol_mgmt__backpacks}, the account named like the backpack. Their passwords need no vault entry:
-# both ends derive them from the management tunnel's wg-m0 keys (cobol_wg_secret, label `talkback`,
-# broadcast-over-lte ADR 0008). An entry in credentials.mumble wins.
+# Backpack accounts: {account: backpack in cobol_mgmt__backpacks}, the account named like the
+# backpack. Their passwords need no vault entry: both ends derive them from the management tunnel's
+# wg-m0 keys (cobol_wg_secret, label `talkback`, broadcast-over-lte ADR 0008). Where a backpack
+# talks is up to the admins, as for people.
 mumble__backpack_accounts:
   cobol01: cobol01
 
-# One channel per camera (Crew/<name>). An account can enter only its own camera's channel, hears
-# only the director and is heard only by the director. Phone and backpack are separate accounts, so
-# they don't kick each other off. `backpacks`: the account of voiced on the board (broadcast-over-lte,
-# `voiced__user`), also in mumble__backpack_accounts above.
-mumble__cameras:
-  - { name: cam1, phones: [cam1], backpacks: [cobol01] }
-  - { name: cam2, phones: [cam2], backpacks: [] }
+# An account for overseeing it all, not tied to anybody's Casdoor login: every permission in every
+# channel (move, kick, ban, listen anywhere, edit ACLs and channels in the client). Starts in Crew.
+# Its password is derived on the hub and shown to the admins on their voice page.
+mumble__root: root
 
-mumble__port: 64738                   # TCP (control, voice fallback) + UDP (voice)
+# Passwords that win over the derived ones, for tests without Casdoor or management keys:
+#   credentials: { mumble: [{ user: cobol01, pass: ... }] }
+mumble__passwords: "{{ (credentials | default({})).mumble | default([]) | items2dict(key_name='user', value_name='pass') }}"
+
+# hubd's talkback page: whoever signs in through Casdoor gets the guest link (an admin their own).
+# The aliases redirect to it.
+mumble__talk_domain: "talk.{{ web_proxy__domain }}"
+mumble__talk_aliases:
+  - "voice.{{ web_proxy__domain }}"
+  - "talkback.{{ web_proxy__domain }}"
+
+# A client's messages per second and burst before the server drops them silently (Mumble's own
+# 1 / 5 drops an admin's quick drags in a row)
+mumble__message_limit: 5
+mumble__message_burst: 20
+
+mumble__port: 64738
+# Ice (the admin interface), on 127.0.0.1 only: hubd makes people's own accounts and keeps their
+# places through it
+mumble__ice_port: 6502                   # TCP (control, voice fallback) + UDP (voice)
 mumble__max_users: 20
 mumble__bandwidth: 72000              # bit/s per client incl. packet overhead; ~40 kbit/s of Opus
 

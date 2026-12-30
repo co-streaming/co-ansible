@@ -25,19 +25,80 @@
     - item.value in _mumble_pubkeys
   no_log: true
 
+# --- the admins from Casdoor and root: passwords derived from a key that stays on the hub
+# (playbooks/filter_plugins/talkback.py). Everybody else is a guest (README).
+- name: Directory for the key
+  become: true
+  ansible.builtin.file:
+    path: /etc/mumble
+    state: directory
+    mode: "0755"
+
+- name: Key for the derived passwords
+  become: true
+  ansible.builtin.shell: umask 077 && openssl rand -hex 32 > /etc/mumble/talkback-people.key
+  args:
+    creates: /etc/mumble/talkback-people.key
+
+- name: Read the key
+  become: true
+  ansible.builtin.slurp:
+    src: /etc/mumble/talkback-people.key
+  register: _mumble_people_key
+  no_log: true
+
+- name: Admins from Casdoor
+  when: mumble__admins_from_casdoor | bool and mumble__casdoor_users is not defined
+  block:
+    - name: Log in to Casdoor
+      ansible.builtin.import_tasks: ../../auth/tasks/casdoor_session.yml
+
+    - name: Casdoor's users
+      ansible.builtin.uri:
+        url: "http://localhost:{{ auth__casdoor_port }}/api/get-users?owner={{ auth__org }}"
+        headers:
+          Cookie: "{{ _casdoor_cookie }}"
+        return_content: true
+      register: _mumble_casdoor_answer
+      failed_when: _mumble_casdoor_answer.json.status | default('') != 'ok'
+      no_log: true
+
+- name: Who is an admin
+  ansible.builtin.set_fact:
+    _mumble_admins: >-
+      {{ (mumble__casdoor_users | default(_mumble_casdoor_answer.json.data | default([], true)))
+         | talkback_admins(auth__org | default('co-streaming'),
+                           (mumble__backpack_accounts | list) + [mumble__root],
+                           _mumble_people_key.content | b64decode, mumble__admin_group) }}
+  no_log: true
+
+- name: Admins (or why somebody in the group isn't one)
+  ansible.builtin.debug:
+    msg: "{{ _mumble_admins.report }}"
+
+- name: The accounts the server gets
+  ansible.builtin.set_fact:
+    _mumble_crew:
+      cameras: "{{ mumble__cameras }}"
+      admins: "{{ _mumble_admins.passwords | list | sort }}"
+      backpacks: "{{ mumble__backpack_accounts | list }}"
+      root: "{{ mumble__root }}"
+      passwords: >-
+        {{ _mumble_admins.passwords
+           | combine({mumble__root: _mumble_people_key.content | b64decode | talkback_person_secret(mumble__root)})
+           | combine(_mumble_passwords) }}
+  no_log: true
+
 - name: Every account has a password
   ansible.builtin.assert:
     that: _mumble_missing | length == 0
     fail_msg: >-
-      No password for: {{ _mumble_missing | join(', ') }}. People need one in credentials.mumble; a backpack
-      needs its entry in mumble__backpack_accounts and cobol_mgmt__backpacks, and the hub's keys (--tags cobol_mgmt).
+      No password for: {{ _mumble_missing | join(', ') }}. A backpack needs its entry in
+      mumble__backpack_accounts and cobol_mgmt__backpacks, and the hub's keys (--tags cobol_mgmt).
     quiet: true
   vars:
-    _mumble_accounts: >-
-      {{ mumble__directors + mumble__admins
-         + (mumble__cameras | map(attribute='phones', default=[]) | flatten)
-         + (mumble__cameras | map(attribute='backpacks', default=[]) | flatten) }}
-    _mumble_missing: "{{ _mumble_accounts | reject('in', _mumble_passwords.keys() | list) | list }}"
+    _mumble_accounts: "{{ _mumble_crew.admins + _mumble_crew.backpacks + [_mumble_crew.root] }}"
+    _mumble_missing: "{{ _mumble_accounts | reject('in', _mumble_crew.passwords.keys() | list) | list }}"
 
 - name: Install mumble-server
   become: true
@@ -99,6 +160,20 @@
   register: _mumble_server_password
   no_log: true
 
+# Ice (localhost only) for hubd: people's own accounts. The secret stays on the host too.
+- name: Generate the Ice secret
+  become: true
+  ansible.builtin.shell: umask 077 && openssl rand -hex 24 > /etc/mumble/ice-secret
+  args:
+    creates: /etc/mumble/ice-secret
+
+- name: Read the Ice secret
+  become: true
+  ansible.builtin.slurp:
+    src: /etc/mumble/ice-secret
+  register: _mumble_ice_secret
+  no_log: true
+
 - name: Server config
   become: true
   ansible.builtin.template:
@@ -140,12 +215,6 @@
   ansible.builtin.command:
     cmd: runuser -u mumble-server -- /usr/local/sbin/mumble-crew check
     stdin: "{{ _mumble_crew | to_json }}"
-  vars: &crew
-    _mumble_crew:
-      directors: "{{ mumble__directors }}"
-      admins: "{{ mumble__admins }}"
-      cameras: "{{ mumble__cameras }}"
-      passwords: "{{ _mumble_passwords }}"
   register: _mumble_check
   changed_when: false
   no_log: true
@@ -163,7 +232,6 @@
       ansible.builtin.command:
         cmd: runuser -u mumble-server -- /usr/local/sbin/mumble-crew apply
         stdin: "{{ _mumble_crew | to_json }}"
-      vars: *crew
       changed_when: true
       no_log: true
   always:
@@ -171,6 +239,46 @@
       ansible.builtin.systemd:
         name: mumble-server
         state: started
+
+# --- the voice page (hubd at talk.<domain>): who has which account, with its password. Only
+# where hubd runs (roles cobol_mgmt / cobol_dash make /etc/hubd); hubd loads it as a credential
+- name: hubd on this host
+  ansible.builtin.stat:
+    path: /etc/hubd
+  register: _mumble_hubd_dir
+
+- name: Talkback accounts for hubd's voice page, places and admin page
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/hubd/talkback.json
+    content: "{{ _mumble_hubd | to_nice_json }}\n"
+    mode: "0600"
+  vars:
+    _mumble_hubd:
+      host: "{{ mumble__domain }}"
+      port: "{{ mumble__port | int }}"
+      server_password: "{{ _mumble_server_password.content | b64decode | trim }}"
+      root: { user: "{{ mumble__root }}", password: "{{ _mumble_crew.passwords[mumble__root] }}" }
+      # by Casdoor name: their Mumble name and password
+      admins: "{{ _mumble_admins.admins }}"
+      # by Casdoor name: the Mumble name a guest is offered (their display name, unique)
+      names: "{{ _mumble_admins.names }}"
+      backpacks: "{{ mumble__backpack_accounts | list }}"
+      guest: Guest
+      # people's own accounts and places: hubd keeps them through Ice, passwords derived from the same key
+      ice: { endpoint: "127.0.0.1:{{ mumble__ice_port }}", secret: "{{ _mumble_ice_secret.content | b64decode | trim }}" }
+      people_key: "{{ _mumble_people_key.content | b64decode | trim }}"
+  register: _mumble_hubd_people
+  when: _mumble_hubd_dir.stat.isdir | default(false)
+  no_log: true
+
+- name: hubd reads it only at start
+  become: true
+  ansible.builtin.systemd:
+    name: hubd
+    state: restarted
+  when: _mumble_hubd_people is changed
+  failed_when: false
 
 # --- firewall
 - name: UFW allow Mumble

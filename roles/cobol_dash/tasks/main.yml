@@ -16,6 +16,7 @@
     - "{{ cobol_dash__home_dir }}/src"
     - "{{ cobol_dash__home_dir }}/out"
     - "{{ cobol_dash__www }}"
+    - /etc/hubd
 
 - name: Synchronize broadcast-over-lte (the workspace, without what the build doesn't need)
   synchronize:
@@ -156,6 +157,15 @@
     remote_src: true
     mode: "0755"
   notify: Restart hubd
+
+# hubd loads it as a credential and won't start without it; roles mumble writes the real one
+- name: Talkback accounts for the voice page (empty until roles mumble runs)
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/hubd/talkback.json
+    content: "{}\n"
+    mode: "0600"
+    force: false
 
 - name: hubd unit (from the crate, so it stays with the code)
   become: true
