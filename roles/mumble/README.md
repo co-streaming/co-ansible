@@ -5,86 +5,127 @@ Return audio (IFB + talkback) between the director and the camera operators: Ubu
 [broadcast-over-lte ADR 0005](https://github.com/co-streaming/broadcast-over-lte/blob/main/docs/adr/0005-tally-and-return-audio.md),
 issue [#39](https://github.com/co-streaming/broadcast-over-lte/issues/39).
 
-## Turn it on
+No shared accounts and nothing in the vault:
 
-Add a password per person's account to the vault (`ansible-vault edit csos.enc --vault-password-file .pass.env`),
-then deploy with `--tags mumble`. Without `credentials.mumble` the role is skipped.
+- **Admins** are the Casdoor group `admin` (`mumble__admin_group`): an account each, named like their
+  Casdoor user, made on the deploy.
+- **Everybody else** signs in through Casdoor at `https://talk.<domain>`: hubd makes them their own
+  account right then, through the server's Ice API (localhost only), under their display name, with a
+  password derived on the hub and their Casdoor name as the account's e-mail. The link carries that
+  password, so any phone logs in with it. They wait in **Guest** until an admin gives them a place. Anybody who
+  passes Casdoor gets that far, strangers too: Guest is isolated, and Crew is closed to them.
+- **Backpacks** (`mumble__backpack_accounts`) log in by themselves; they wait in Guest the same way.
+- **`root`** (`mumble__root`): an account for overseeing it all, not tied to a person; every permission
+  everywhere. The admins see its password on their voice page. What it changes by hand in the client
+  (channels, group ACLs) a deploy puts back; the places it drags people to stay, as an admin's.
+- **hubd** (broadcast-over-lte) keeps where admins put people, over Ice: there is no bot account in
+  Mumble. Somebody who joined with the server password only (no Ice account) is registered by
+  certificate when placed (Mumble 1.5); opening the page later turns that into their own account,
+  place and all.
 
-```yaml
-credentials:
-  mumble:
-    - { user: director, pass: ... }
-    - { user: cam1, pass: ... }
-    - { user: cam2, pass: ... }
-```
-
-Use long random passwords of letters and digits (`openssl rand -hex 12`): the port is public, and
-they go into links.
-
-A backpack's account (`cobol01`) needs no password in the vault: the hub and the backpack both derive
-it from the management tunnel's WireGuard keys, like the publish accounts (broadcast-over-lte ADR 0008).
-`mumble__backpack_accounts` says which backpack uses the account, so deploy `cobol_mgmt` first. New
-tunnel keys mean a new password: deploy the hub (`--tags cobol_mgmt,mumble`), then the backpack. An
-entry in `credentials.mumble` wins; the backpack then needs the same one.
-
-Directors and cameras are listed in `defaults/main.yml`.
-
-## Who hears whom
+## Channels: who hears whom
 
 ```
-Root          nobody can enter
-└── Crew      director(s)
-    ├── cam1  the operator of cam1 (phone `cam1`, backpack `cobol01`)
-    └── cam2  the operator of cam2
+Root            nobody but admins
+└── Crew        the director(s)
+    ├── cam01   one per camera (mumble__camera_count, 10)
+    ├── …
+    ├── cam10
+    ├── Tech    troubleshooting: an admin and whoever they moved there
+    └── Guest   where everybody new lands
 ```
 
-| Speaks | Heard by |
-|--------|----------|
-| director, normal push-to-talk | everyone |
-| director, whisper to `cam1` (user or channel) | cam1 only |
-| operator, normal push-to-talk | the director, not the other operators |
+| Speaks from | Heard in |
+|-------------|----------|
+| Crew | Crew and every camera (whisper to one camera: only that one) |
+| a camera | that camera and Crew, not the other cameras |
+| Tech | Tech only |
+| Guest | Guest only (guests hear each other, nobody else hears them) |
 
-The server enforces this (camera channels linked to Crew + Speak permission), so phones need no
-whisper setup. Everyone lands in their own channel after login.
+The server enforces it: every camera is linked to Crew, and speech crosses a link only into channels
+where the speaker may speak. Whoever is in Crew may speak in every camera (`~in` on Crew), an operator
+only in their own camera and in Crew.
 
-Operators can't enter another camera's channel, but they can enter Crew. There push-to-talk still
-works both ways, they only hear the other operators too; the fix is to join their own channel again.
-Crew has to stay open because of a bug in Mumble 1.5 (stale permissions after a disconnect, see the
-comment at the ACLs in `files/mumble-crew`), which can also put an operator there after a reconnect.
+## Putting people where they belong
 
-A phone and a backpack of the same camera share a channel, so they hear each other.
+On the talkback page, **`https://talk.<domain>`**, an admin (Casdoor group `admin`) sees everybody's
+places above their own link; or by a drag in the Mumble app:
+
+| | What happens |
+|-|--------------|
+| **Place**, or drag to a camera, Crew or Tech | The person may enter it from now on and comes back to it after every reconnect (the server does that, hubd too for another phone). Their earlier place is taken back. On the page also for somebody not connected yet: they land there. |
+| **Reset**  | Back to the start: the place is taken back and they go to Guest. An account bound to a certificate is removed; a Casdoor user's own and a backpack's stay. |
+| **Kick**, **Message**  | Disconnect somebody (not an admin); a text message to a channel (and its subchannels). |
+
+A drag works because nobody may go where they may not enter: somebody turning up in a channel other
+than Guest, their place or (placed) Crew was moved there by an admin, and hubd makes it their place
+within a second. A drag back to Guest changes nothing (they may go there themselves): **taking a place
+back is on the talkback page (Reset)**. The admins' part also shows everybody's ping, whether their voice goes over TCP
+only (UDP blocked: often a bad network) and how long they've been idle; hubd says in Tech when it loses
+a backpack and when it has it again.
+
+Anybody an admin placed may also go to Crew by themselves (everybody in Crew works as a party line),
+and back to their own channel; nowhere else. Being registered isn't enough: everybody who opened the
+page is. Somebody never placed can't leave Guest. Unwanted guests:
+kick or ban them (admins may).
+
+The places live in the server's database as per-user ACL entries, written by hubd over Ice: they
+take effect at once, without a restart, and a deploy keeps them.
 
 ## Connect
 
 | | |
 |-|-|
 | Server / port | `csos.josefkolar.cz` / `64738` |
-| Username / password | the account and its password from the vault (a backpack logs in by itself) |
-| Link (QR code) | `mumble://cam1:PASSWORD@csos.josefkolar.cz:64738/` |
+| People | `https://talk.<domain>`: their own account (display name, password derived on the hub); voice.<domain> and talkback.<domain> redirect there. Without Ice: the guest link (the server password) |
+| Admins | the same page shows their own account and password |
+| Backpacks | log in by themselves (voiced) |
 
-One account = one device: a second login with the same account disconnects the first. The link carries
-the password, so treat the QR code as a secret.
+Admins' and root's passwords are derived from `/etc/mumble/talkback-people.key` on the hub
+(`playbooks/filter_plugins/talkback.py`); hubd gets them, the server password and the backpacks in
+`/etc/hubd/talkback.json` (0600). A backpack's password comes from the management tunnel's keys
+(broadcast-over-lte ADR 0008), so deploy `cobol_mgmt` first; new tunnel keys mean a new password:
+deploy the hub (`--tags cobol_mgmt,mumble`), then the backpack.
+
+One account = one device: a second login with the same name disconnects the first. The links carry
+passwords: the guest link only lets you into Guest; an admin's is theirs alone.
+
+## Troubleshooting a backpack or a phone: Tech
+
+An admin places the backpack (or a phone) in **Tech** (or drags it there), joins Tech too, and talks to
+it alone: Tech is linked to nothing, so Crew and the cameras hear none of it. Place it back in its
+camera when done. The
+backpack's status page says **Tech channel** meanwhile, and its ready check warns. An admin in Tech is
+out of Crew: they don't hear the cameras until they go back.
 
 ## How it is managed
 
-- **Channels, accounts, ACLs:** Mumble has no config file for them and its admin interface (Ice) is
-  off, so `mumble-crew` writes them to the SQLite database. The role's variables are the only source of
-  truth: anything else in the database is removed on deploy. It refuses a database of another Mumble
-  version (1.6 changes the schema).
-- **A deploy that changes accounts, cameras or the config restarts the server** (clients reconnect in a
-  few seconds). Without changes it doesn't. Don't change them during an event.
+- **Two writers, one database.** `mumble-crew` (this role) owns the channels, the links, the group
+  ACLs and the accounts with a password (admins, root, backpacks); everything else of that kind is
+  removed (the dispatcher, hubd's bot before, too). hubd owns people's accounts, the ones it bound to a
+  certificate and the per-user ACL entries; `mumble-crew` keeps them. It refuses a database of another Mumble version (1.6 changes the schema).
+- **A deploy that changes channels, group ACLs or accounts restarts the server** (clients reconnect in a
+  few seconds; everybody comes back to their place). Without changes it doesn't. A new admin in Casdoor
+  takes effect with the next deploy.
 - **Changing a password** also forgets the client certificate that used the old one; Mumble would
   otherwise keep letting it in.
-- **SuperUser** can't log in. Everybody without an account is stopped by a random server password
-  (`/etc/mumble/server-password`, nobody needs it).
+- **SuperUser** can't log in. The server password (`/etc/mumble/server-password`) is the guests'.
+- **Ice** listens on `127.0.0.1:6502` (`mumble__ice_port`) only, with the secret in
+  `/etc/mumble/ice-secret` for reading and writing; hubd gets it in `talkback.json`.
+- **People's accounts** (an e-mail set) are hubd's: `mumble-crew` keeps them, and a reset takes back
+  their place only.
+- **Message rate:** `messagelimit` / `messageburst` 5 / 20 per client (Mumble's 1 / 5 drops an
+  admin's quick drags in a row).
 - **TLS:** Caddy's certificate for `web_proxy__domain`, copied hourly by `mumble-cert-sync.timer`
   and reloaded without a restart. Without Caddy's certificate the deploy and the timer fail (the backpacks
   accept only a publicly trusted one); on a new server let `web_proxy` finish first, then run
   `--tags mumble` again. Self-signed only with `web_proxy__disable_tls` (local dev).
 - **Metrics:** `mumble_up` and `mumble_users` through node_exporter's textfile collector.
-- **Backup:** none needed, a deploy recreates the database.
+- **Backup:** the places people were put are in the database only. A lost database means placing
+  everybody once more; accounts and channels come back with a deploy.
 
 ```shell
-journalctl -u mumble-server -f                     # logins, rejected passwords
+journalctl -u mumble-server -f                     # logins, rejected passwords, moves
+journalctl -u hubd -f | grep talk                  # places, the admin page's actions
 openssl s_client -connect csos.josefkolar.cz:64738 </dev/null | openssl x509 -noout -issuer -dates
 ```

@@ -1,13 +1,29 @@
 #!/usr/bin/env python3
 # Managed by Ansible (co-ansible mumble): channels, accounts and ACLs in mumble-server's database.
-"""mumble-crew check|apply, with {directors, cameras, passwords} as JSON on stdin.
+"""mumble-crew check|apply, with {cameras, admins, root, backpacks, passwords} as JSON on stdin.
 
 `check` prints "ok" or "differs" and may run next to the server. `apply` needs the server stopped:
-it loads channels and ACLs only at start. Everything not in the input is removed.
+it loads channels and ACLs only at start.
 
-Who hears whom is decided here, not in the clients. Every camera channel is linked to Crew, and
-speech crosses a link only where the speaker has Speak: directors have it everywhere, an operator
-only in their own channel and in Crew. So plain push-to-talk reaches the right people.
+Root          nobody but admins
+└── Crew      the director(s): hears every camera, heard in every camera
+    ├── cam01 … one per camera: its operator hears the director, not the other cameras
+    ├── Tech  troubleshooting: an admin and whoever they moved there, unheard by the others
+    └── Guest the default channel: everybody new waits here until an admin moves them
+
+Two writers share the database:
+- this script owns the channels, the links, the group ACLs and the accounts with a password (the
+  admins, root, the backpacks);
+- hubd (broadcast-over-lte) owns, live, through Ice: people's own accounts, made when they open the
+  talkback page (a password, their Casdoor name as e-mail), the certificate-bound ones of people
+  without one (no password), and the per-user ACL entries that say where somebody was put (hubd
+  writes them when an admin places somebody, on its admin page or by a drag in the app).
+Everything else is removed; what hubd wrote is kept. (The dispatcher, the bot hubd had in Mumble
+before, is removed as any other account with a password that isn't ours.)
+
+Who hears whom follows from the links (every camera to Crew) and Speak: speech crosses a link only
+into channels where the speaker may speak. Whoever is in Crew may speak in every camera (`~in` on
+Crew, evaluated in Crew), an operator only in their own camera (hubd's entry) and in Crew.
 """
 import hashlib
 import json
@@ -20,9 +36,12 @@ SCHEMA = "9"  # Mumble 1.4/1.5; 1.6 has a different database
 SERVER = 1
 KEY_EMAIL, KEY_HASH = 1, 3  # user_info: what a client certificate is matched by
 
-ENTER, SPEAK, MUTE, WHISPER, TEXT, TEMP, LISTEN = 0x4, 0x8, 0x10, 0x100, 0x200, 0x400, 0x800
-KICK = 0x10000
+WRITE, ENTER, SPEAK, MUTE, MOVE = 0x1, 0x4, 0x8, 0x10, 0x20
+WHISPER, TEXT, TEMP, LISTEN = 0x100, 0x200, 0x400, 0x800
+KICK, BAN, REGISTER = 0x10000, 0x20000, 0x40000
+ALL = 0x1F0FFF  # Mumble's ChanACL::All: Write … Listen (0xFFF), Kick … SelfRegister (0xF0000), ResetUserContent
 TALK = SPEAK | WHISPER | TEXT
+RESERVED = {"Crew", "Tech", "Guest"}
 
 
 def pw_hash(password, salt, iterations):
@@ -45,35 +64,27 @@ def rows(db, sql):
 
 def sync(db, want):
     changed = False
-
-    def replace(table, columns, desired):
-        nonlocal changed
-        desired = set(desired)
-        if rows(db, f"SELECT {columns} FROM {table} WHERE server_id = ?") == desired:
-            return
-        changed = True
-        db.execute(f"DELETE FROM {table} WHERE server_id = ?", (SERVER,))
-        marks = ",".join("?" * (columns.count(",") + 2))
-        db.executemany(f"INSERT INTO {table} (server_id, {columns}) VALUES ({marks})",
-                       [(SERVER, *r) for r in sorted(desired, key=repr)])
-
-    cameras = {c["name"]: c for c in want["cameras"]}
-    phones = [a for c in cameras.values() for a in c.get("phones") or []]
-    packs = [a for c in cameras.values() for a in c.get("backpacks") or []]
-    accounts = want["directors"] + phones + packs
-    if len({a.lower() for a in accounts}) != len(accounts) or "superuser" in {a.lower() for a in accounts}:
+    cameras = list(want["cameras"])
+    admins = list(want["admins"])
+    packs = list(want["backpacks"])
+    # an account for overseeing it all: every permission everywhere (an admin, and more)
+    root = want.get("root")
+    static = admins + ([root] if root else []) + packs
+    if len({a.lower() for a in static}) != len(static) or "superuser" in {a.lower() for a in static}:
         sys.exit("account names must be unique, and SuperUser is reserved")
-    if "Crew" in cameras or len(cameras) != len(want["cameras"]):
-        sys.exit("camera names must be unique, and Crew is reserved")
+    if RESERVED & set(cameras) or len(set(cameras)) != len(cameras):
+        sys.exit("camera names must be unique, and Crew, Tech and Guest are reserved")
 
-    # channels: Root (0) > Crew > one per camera
+    # channels: Root (0) > Crew > cameras, Tech, Guest
     existing = dict(rows(db, "SELECT name, channel_id FROM channels WHERE server_id = ? AND channel_id > 0"))
-    crew = 1  # fixed: defaultchannel in mumble-server.ini
-    channel = {"Crew": crew} | assign_ids(cameras, {"Crew": crew} | existing)
+    crew = 1  # fixed: the old defaultchannel in mumble-server.ini
+    channel = {"Crew": crew} | assign_ids([*cameras, "Tech", "Guest"], {"Crew": crew} | existing)
+    guest = channel["Guest"]
     tree = {(0, None, "Root", 1), (crew, 0, "Crew", 1)}
-    tree |= {(channel[c], crew, c, 1) for c in cameras}
+    tree |= {(channel[c], crew, c, 1) for c in [*cameras, "Tech", "Guest"]}
     # inheritacl of a fresh Root is NULL; it has no parent to inherit from
     have = rows(db, "SELECT channel_id, parent_id, name, coalesce(inheritacl, 1) FROM channels WHERE server_id = ?")
+    gone = {cid for cid, *_ in have - tree if cid} - set(channel.values())
     for cid, *_ in have - tree:
         changed = True
         if cid:
@@ -82,21 +93,36 @@ def sync(db, want):
         changed = True
         db.execute("INSERT OR REPLACE INTO channels (server_id, channel_id, parent_id, name, inheritacl) "
                    "VALUES (?,?,?,?,?)", (SERVER, *row))
-    replace("channel_links", "channel_id, link_id",
-            [p for c in cameras for p in ((crew, channel[c]), (channel[c], crew))])
+    links = {p for c in cameras for p in ((crew, channel[c]), (channel[c], crew))}
+    if rows(db, "SELECT channel_id, link_id FROM channel_links WHERE server_id = ?") != links:
+        changed = True
+        db.execute("DELETE FROM channel_links WHERE server_id = ?", (SERVER,))
+        db.executemany("INSERT INTO channel_links (server_id, channel_id, link_id) VALUES (?,?,?)",
+                       [(SERVER, *p) for p in sorted(links)])
 
-    # accounts; the server puts each one into its last channel on login, so start them at home
-    home = {a: crew for a in want["directors"]}
-    home |= {a: channel[c] for c, v in cameras.items() for a in (v.get("phones") or []) + (v.get("backpacks") or [])}
+    # everybody new lands in Guest (overrides defaultchannel of mumble-server.ini)
+    if db.execute("SELECT value FROM config WHERE server_id = ? AND key = 'defaultchannel'",
+                  (SERVER,)).fetchone() != (str(guest),):
+        changed = True
+        db.execute("DELETE FROM config WHERE server_id = ? AND key = 'defaultchannel'", (SERVER,))
+        db.execute("INSERT INTO config (server_id, key, value) VALUES (?, 'defaultchannel', ?)", (SERVER, str(guest)))
+
+    # accounts with a password and no e-mail are ours: create, update, remove. With an e-mail, a
+    # Casdoor user's own (hubd made it through Ice); without a password, one hubd bound to a certificate.
     current = {r[0]: r[1:] for r in db.execute(
         "SELECT name, user_id, pw, salt, kdfiterations, lastchannel FROM users WHERE server_id = ? AND user_id > 0",
         (SERVER,))}
-    user = assign_ids(accounts, {name: r[0] for name, r in current.items()})
+    emailed = {r[0] for r in db.execute(
+        "SELECT user_id FROM user_info WHERE server_id = ? AND key = ? AND value <> ''", (SERVER, KEY_EMAIL))}
+    ours = {name for name, r in current.items() if r[1] and r[0] not in emailed}
+    user = assign_ids(static, {name: r[0] for name, r in current.items()})
     iterations = int(db.execute("SELECT value FROM meta WHERE keystring = 'pbkdf2_iterations'").fetchone()[0])
-    for name in current.keys() - user.keys():
+    for name in ours - user.keys():
         changed = True
         db.execute("DELETE FROM users WHERE server_id = ? AND user_id = ?", (SERVER, current[name][0]))
-    for name, uid in user.items():
+    home = {a: crew for a in admins} | ({root: crew} if root else {})
+    for name in static:
+        uid = user[name]
         password = want["passwords"][name]
         _, pw, salt, kdf, last = current.get(name, (None,) * 5)
         if name not in current:
@@ -110,12 +136,17 @@ def sync(db, want):
             # the server also lets in the certificate that last used the old password: forget it
             db.execute("DELETE FROM user_info WHERE server_id = ? AND user_id = ? AND key IN (?,?)",
                        (SERVER, uid, KEY_EMAIL, KEY_HASH))
-        # somebody who only moved to another channel is no reason to restart the server
-        if last not in channel.values():
-            changed = True
-        if last != home[name]:
+        # admins and root start in Crew; a backpack where hubd put it
+        want_last = home.get(name, last if last in channel.values() else guest)
+        if last != want_last:
             db.execute("UPDATE users SET lastchannel = ? WHERE server_id = ? AND user_id = ?",
-                       (home[name], SERVER, uid))
+                       (want_last, SERVER, uid))
+            # somebody who only moved to another channel is no reason to restart the server
+            if last not in channel.values():
+                changed = True
+    # a person whose channel is gone waits in Guest
+    db.execute(f"UPDATE users SET lastchannel = ? WHERE server_id = ? AND (pw IS NULL OR pw = '') "
+               f"AND lastchannel NOT IN ({','.join('?' * len(channel))})", (guest, SERVER, *channel.values()))
 
     # SuperUser bypasses ACLs, and its generated password is in the journal: no password = no login
     if db.execute("SELECT 1 FROM users WHERE server_id = ? AND user_id = 0 AND pw <> ''", (SERVER,)).fetchone():
@@ -124,8 +155,8 @@ def sync(db, want):
                    (SERVER,))
 
     # groups, on Root
-    groups = {"director": want["directors"], "operators": phones, "backpacks": packs}
-    desired = {(g, user[a]) for g, members in groups.items() for a in members or []} | {(g, None) for g in groups}
+    groups = {"admins": admins + ([root] if root else []), "root": [root] if root else [], "backpacks": packs}
+    desired = {(g, user[a]) for g, members in groups.items() for a in members} | {(g, None) for g in groups}
     have = rows(db, "SELECT g.name, m.user_id FROM groups g LEFT JOIN group_members m USING (group_id) "
                     "WHERE g.server_id = ?")
     have |= {(g, None) for g, _ in have}
@@ -138,21 +169,42 @@ def sync(db, want):
             db.executemany("INSERT INTO group_members (group_id, server_id, user_id, addit) VALUES (?,?,?,1)",
                            [(gid, SERVER, user[a]) for a in members])
 
-    # ACLs: (channel, priority, user, group, here, subchannels, grant, revoke). Nobody may enter Root.
-    # Crew is open to "all" on purpose, although only accounts can log in. Mumble 1.5 keeps the cached
-    # permissions of a disconnected client and may apply them to the next login: a director who got
-    # an operator's "may not enter Crew" landed in Root, where nobody hears anybody. With no such
-    # denial to inherit, Crew (also the defaultchannel) always works.
-    acl = [(0, 1, None, "all", 1, 1, 0, ENTER | TALK | LISTEN | TEMP),
-           (0, 2, None, "director", 1, 1, TALK | LISTEN | MUTE | KICK, 0),
-           (0, 3, None, "director", 0, 1, ENTER, 0),
-           (crew, 1, None, "all", 1, 0, ENTER, 0),
-           (crew, 2, None, "operators", 1, 0, TALK, 0),
-           (crew, 3, None, "backpacks", 1, 0, TALK, 0)]
-    for c, v in cameras.items():
-        members = (v.get("phones") or []) + (v.get("backpacks") or [])
-        acl += [(channel[c], i, user[a], None, 1, 0, ENTER | TALK, 0) for i, a in enumerate(members, 1)]
-    replace("acl", "channel_id, priority, user_id, group_name, apply_here, apply_sub, grantpriv, revokepriv", acl)
+    # group ACLs, in order per channel: (channel, group, here, subchannels, grant, revoke).
+    # Nobody but admins may enter Root. Guest is open to all (where they land). Crew: whoever an
+    # admin placed somewhere may enter it (hubd's per-user entry), and every registered
+    # account in it may speak; being registered isn't enough to enter (anybody signed in is).
+    acl = {
+        0: [("all", 1, 1, 0, ENTER | TALK | LISTEN | TEMP),
+            ("admins", 1, 1, ENTER | TALK | LISTEN | MUTE | MOVE | KICK | BAN, 0),
+            # root: everything Mumble has, everywhere (edit ACLs and channels in the client too; a
+            # deploy puts the channels and group ACLs back as configured)
+            ("root", 1, 1, ALL, 0)],
+        crew: [("auth", 1, 0, TALK, 0),
+               # whoever is in Crew may speak in every camera (evaluated in Crew, not the camera)
+               ("~in", 0, 1, TALK, 0)],
+        guest: [("all", 1, 0, ENTER | TALK, 0)],
+    }
+    have_acl = {}
+    users_acl = {}
+    for cid, prio, uid, grp, here, sub, grant, revoke in db.execute(
+            "SELECT channel_id, priority, user_id, group_name, apply_here, apply_sub, grantpriv, revokepriv "
+            "FROM acl WHERE server_id = ? ORDER BY channel_id, priority", (SERVER,)):
+        if cid in gone:
+            continue
+        if uid is None:
+            have_acl.setdefault(cid, []).append((grp, here, sub, grant, revoke))
+        else:
+            users_acl.setdefault(cid, []).append((uid, here, sub, grant, revoke))
+    if {c: v for c, v in have_acl.items() if v} != acl:
+        changed = True
+    # rewrite in one go: ours first in each channel, then hubd's, priorities renumbered
+    db.execute("DELETE FROM acl WHERE server_id = ?", (SERVER,))
+    out = []
+    for cid in sorted(set(acl) | set(users_acl)):
+        entries = [(None, g, *r) for g, *r in acl.get(cid, [])] + [(u, None, *r) for u, *r in users_acl.get(cid, [])]
+        out += [(cid, prio, uid, grp, *r) for prio, (uid, grp, *r) in enumerate(entries, 1)]
+    db.executemany("INSERT INTO acl (server_id, channel_id, priority, user_id, group_name, apply_here, apply_sub, "
+                   "grantpriv, revokepriv) VALUES (?,?,?,?,?,?,?,?,?)", [(SERVER, *r) for r in out])
     return changed
 
 
