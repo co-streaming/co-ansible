@@ -99,8 +99,17 @@ broadcast-over-lte ADR 0003):
   `LD_PRELOAD` of `libmptcpwrap`, `mumble__mptcp: true`). voiced's connection therefore has a subflow
   in each tunnel and survives a modem dropping out. Phones and the director's desktop speak plain TCP
   and get plain TCP back.
-- **Check:** `ss -lnM | grep 64738` on the hub lists the listener; on the backpack, `ss -M -t -i`
-  shows voiced's connection without `fallback`.
+- **Voice (UDP) goes through every tunnel at once, both ways,** so a modem dropping out costs no
+  voice:
+  - voiced sends each packet through each live tunnel;
+  - towards the backpacks, `cobol-mgmt-hub` (role `cobol_mgmt`) copies the server's UDP from
+    `cobol_mgmt__dup_udp_ports` (64738) through each tunnel, with the nftables table `ip cobol_dup`;
+  - the server and voiced keep the first copy, and Mumble's crypt drops the rest as repeats.
+  - How it works and what it depends on:
+    [broadcast-over-lte docs/technical/management-network.md](https://github.com/co-streaming/broadcast-over-lte/blob/main/docs/technical/management-network.md#talkback-udp-through-every-tunnel-at-once-240).
+- **Check:** `ss -lnM | grep 64738` on the hub lists the listener, and `nft list table ip cobol_dup`
+  shows one `dup` per tunnel. On the backpack, `ss -M -t -i` shows voiced's connection without
+  `fallback`, and `systemctl status voiced` says "voice over UDP through N tunnels".
 
 ## Troubleshooting a backpack or a phone: Tech
 

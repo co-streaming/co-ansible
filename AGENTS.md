@@ -23,8 +23,9 @@ co-ansible/
 │   │                         # Templates ALSO carry the csc.HOST + gfx.csc.HOST sites
 │   ├── telemetry/            # Prometheus + Grafana + Node Exporter (prometheus.prometheus + grafana.grafana collections)
 │   ├── cobol_mgmt/           # Management network hub for the ČOBOL backpacks: WireGuard wg-m0..3 + wg-ops,
-│   │                         # MPTCP inside, cobol-mgmt-hub routing daemon, UFW (broadcast-over-lte ADR 0003)
-│   ├── mumble/               # Mumble server: director ↔ camera operator audio (broadcast-over-lte ADR 0005)
+│   │                         # MPTCP inside, cobol-mgmt-hub routing daemon (+ nftables `ip cobol_dup`:
+│   │                         # talkback UDP through every tunnel), UFW (broadcast-over-lte ADR 0003)
+│   ├── mumble/               # Mumble server: director ↔ camera operator audio, under mptcpize (broadcast-over-lte ADR 0005)
 │   ├── csc/                  # co-stream-control stack (FastAPI + admin/gfx SPAs
 │   │                         # + PostgreSQL 16 + optional DMR 5G tile stack)
 │   ├── gfx/                  # LEGACY: orienteering-tv-graphics gfx.
