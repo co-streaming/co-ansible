@@ -74,7 +74,7 @@
     },
     {
       "type": "stat",
-      "title": "Bitrate",
+      "title": "Bitrate sent / target (HDMI)",
       "gridPos": {
         "x": 4,
         "y": 0,
@@ -89,28 +89,61 @@
         "defaults": {
           "unit": "bps",
           "mappings": [],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "red",
+                "color": "text",
                 "value": null
-              },
-              {
-                "color": "orange",
-                "value": 1600000.0
-              },
-              {
-                "color": "green",
-                "value": 3000000.0
               }
             ]
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "target"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 1600000.0
+                    },
+                    {
+                      "color": "green",
+                      "value": 3000000.0
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
-        "colorMode": "background",
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
@@ -120,10 +153,17 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "streamd_bitrate_bps{backpack=\"$backpack\"}"
+          "expr": "max(streamd_output_bps{backpack=\"$backpack\",stream=~\"hdmi|\"}) or sum(srtla_send_link_bitrate_bytes_per_second{backpack=\"$backpack\",stream=~\"hdmi|\"}) * 8",
+          "legendFormat": "sent"
+        },
+        {
+          "refId": "B",
+          "expr": "max(streamd_bitrate_bps{backpack=\"$backpack\",stream=~\"hdmi|\"})",
+          "legendFormat": "target"
         }
       ],
-      "id": 2
+      "id": 2,
+      "description": "sent: TS bytes into SRT (streamd_output_bps); from a streamd without it, the bond's link traffic, which also counts SRT retransmissions and srtla redundancy copies, so it reads higher. One value per panel: a series without the stream label (left over from before a redeploy) and the hdmi one are folded with max. target: the encoder's ABR target, a ceiling: a still picture sends far less. The colour is the target's: red/orange = ABR backed off (weak network)."
     },
     {
       "type": "stat",
@@ -319,7 +359,7 @@
     },
     {
       "type": "timeseries",
-      "title": "Encoder bitrate (ABR) and per-link traffic",
+      "title": "Bitrate: sent, encoder target and per-link traffic",
       "gridPos": {
         "x": 0,
         "y": 4,
@@ -334,21 +374,46 @@
         "defaults": {
           "unit": "bps"
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^target .*"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    10
+                  ]
+                }
+              }
+            ]
+          }
+        ]
       },
       "targets": [
         {
           "refId": "A",
-          "expr": "streamd_bitrate_bps{backpack=\"$backpack\"}",
-          "legendFormat": "encoder target"
+          "expr": "max by (stream) (streamd_output_bps{backpack=\"$backpack\"}) or sum by (stream) (srtla_send_link_bitrate_bytes_per_second{backpack=\"$backpack\"}) * 8",
+          "legendFormat": "sent {{stream}}"
         },
         {
           "refId": "B",
+          "expr": "streamd_bitrate_bps{backpack=\"$backpack\"}",
+          "legendFormat": "target {{stream}}"
+        },
+        {
+          "refId": "C",
           "expr": "srtla_send_link_bitrate_bytes_per_second{backpack=\"$backpack\"} * 8",
-          "legendFormat": "link {{ip}}"
+          "legendFormat": "link {{stream}} {{ip}}"
         }
       ],
-      "id": 7
+      "id": 7,
+      "description": "sent = TS into SRT per stream (measured); target = the encoder's ABR target (dashed, a ceiling: a still picture sends far less); link = SRTLA traffic per uplink, including SRT retransmissions and srtla redundancy copies, so the links' sum can exceed sent (also what sent falls back to on a streamd without streamd_output_bps)."
     },
     {
       "type": "timeseries",
