@@ -90,6 +90,18 @@ deploy the hub (`--tags cobol_mgmt,mumble`), then the backpack.
 One account = one device: a second login with the same name disconnects the first. The links carry
 passwords: the guest link only lets you into Guest; an admin's is theirs alone.
 
+## Backpacks over the management network
+
+A backpack connects to `10.99.0.1:64738` over its per-modem WireGuard tunnels (role `cobol_mgmt`,
+broadcast-over-lte ADR 0003):
+
+- **TLS (control) is MPTCP.** The server runs under `mptcpize` (a systemd drop-in with
+  `LD_PRELOAD` of `libmptcpwrap`, `mumble__mptcp: true`). voiced's connection therefore has a subflow
+  in each tunnel and survives a modem dropping out. Phones and the director's desktop speak plain TCP
+  and get plain TCP back.
+- **Check:** `ss -lnM | grep 64738` on the hub lists the listener; on the backpack, `ss -M -t -i`
+  shows voiced's connection without `fallback`.
+
 ## Troubleshooting a backpack or a phone: Tech
 
 An admin places the backpack (or a phone) in **Tech** (or drags it there), joins Tech too, and talks to
