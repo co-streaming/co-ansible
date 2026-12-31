@@ -153,17 +153,17 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "max by (stream) (streamd_output_bps{backpack=\"$backpack\",stream=~\"hdmi|\"}) or sum by (stream) (srtla_send_link_bitrate_bytes_per_second{backpack=\"$backpack\",stream=~\"hdmi|\"}) * 8",
+          "expr": "max(streamd_output_bps{backpack=\"$backpack\",stream=~\"hdmi|\"}) or sum(srtla_send_link_bitrate_bytes_per_second{backpack=\"$backpack\",stream=~\"hdmi|\"}) * 8",
           "legendFormat": "sent"
         },
         {
           "refId": "B",
-          "expr": "streamd_bitrate_bps{backpack=\"$backpack\",stream=~\"hdmi|\"}",
+          "expr": "max(streamd_bitrate_bps{backpack=\"$backpack\",stream=~\"hdmi|\"})",
           "legendFormat": "target"
         }
       ],
       "id": 2,
-      "description": "sent: TS bytes into SRT (streamd_output_bps; without it the bond's link traffic). target: the encoder's ABR target, a ceiling: a still picture sends far less. The colour is the target's: red/orange = ABR backed off (weak network)."
+      "description": "sent: TS bytes into SRT (streamd_output_bps); from a streamd without it, the bond's link traffic, which also counts SRT retransmissions and srtla redundancy copies, so it reads higher. One value per panel: a series without the stream label (left over from before a redeploy) and the hdmi one are folded with max. target: the encoder's ABR target, a ceiling: a still picture sends far less. The colour is the target's: red/orange = ABR backed off (weak network)."
     },
     {
       "type": "stat",
@@ -413,7 +413,7 @@
         }
       ],
       "id": 7,
-      "description": "sent = TS into SRT per stream (measured); target = the encoder's ABR target (dashed, a ceiling: a still picture sends far less); link = SRTLA traffic per uplink."
+      "description": "sent = TS into SRT per stream (measured); target = the encoder's ABR target (dashed, a ceiling: a still picture sends far less); link = SRTLA traffic per uplink, including SRT retransmissions and srtla redundancy copies, so the links' sum can exceed sent (also what sent falls back to on a streamd without streamd_output_bps)."
     },
     {
       "type": "timeseries",
