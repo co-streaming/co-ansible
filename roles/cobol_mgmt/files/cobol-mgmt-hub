@@ -5,6 +5,10 @@ wg-quick brings up wg-m0..N (Table = off); this daemon keeps the rest, re-assert
 is (re)created and once a minute:
 - the hub's management IP on lo, MPTCP limits, a "subflow" endpoint per tunnel address and
   "from 10.98.M.1 lookup 200+M", so every MPTCP subflow stays in its own tunnel;
+- with HUB_DUP_UDP_PORTS, the nftables table `ip cobol_dup`: UDP from those ports to the backpacks
+  also goes out through every tunnel (dup), so talkback loses no voice when a modem drops out
+  (broadcast-over-lte#240; the backpack drops the duplicates). nft binds a device by its index,
+  hence the reload with the rest;
 Every second, per backpack N: the route 10.99.10.N/32 over the tunnels that carried bytes from it
 in the last HUB_DEAD_AFTER seconds (the backpack pings the hub every second over every live
 tunnel), over all tunnels when none did. Needed for new TCP connections and UDP; MPTCP doesn't care.
@@ -19,6 +23,7 @@ BACKPACKS = [int(n) for n in E.get("HUB_BACKPACKS", "").split()]
 DEAD_AFTER = float(E.get("HUB_DEAD_AFTER", "4"))
 SUBFLOW_BASE = int(E.get("HUB_SUBFLOW_TABLE_BASE", "200"))
 RULE_PREF = int(E.get("HUB_RULE_PREF", "1100"))
+DUP_UDP_PORTS = [int(p) for p in E.get("HUB_DUP_UDP_PORTS", "").split()]
 STATE = "/run/cobol-mgmt-hub"
 
 
@@ -67,6 +72,28 @@ def ensure_static():
             ip("route", "replace", net, "dev", dev(m), "table", str(SUBFLOW_BASE + m))
         if f"10.98.{m}.1" not in endpoints:
             ip("mptcp", "endpoint", "add", f"10.98.{m}.1", "dev", dev(m), "subflow")
+    ensure_dup()
+
+
+def dup_ruleset(tunnels, ports, mgmt_ip=MGMT_IP):
+    """The table `ip cobol_dup` as one nft transaction: replaced atomically (no moment without
+    it), or removed when there's nothing to duplicate. The copies leave through each tunnel; the
+    original still takes the route, so one tunnel carries two (it's voice, a few kbit/s)."""
+    head = "table ip cobol_dup\ndelete table ip cobol_dup\n"
+    if not tunnels or not ports:
+        return head
+    rules = "".join(
+        f'    ip saddr {mgmt_ip} ip daddr 10.99.10.0/24 udp sport {{ {", ".join(map(str, ports))} }}'
+        f' dup to ip daddr device "{dev(m)}"\n' for m in tunnels)
+    return (head + "table ip cobol_dup {\n  chain out {\n"
+            "    type filter hook output priority 0; policy accept;\n" + rules + "  }\n}\n")
+
+
+def ensure_dup():
+    r = subprocess.run(["nft", "-f", "-"], input=dup_ruleset([m for m in range(TUNNELS) if exists(m)], DUP_UDP_PORTS),
+                       capture_output=True, text=True)
+    if r.returncode:
+        print(f"nft cobol_dup: {r.stderr.strip()}", flush=True)
 
 
 # WireGuard's generic netlink (include/uapi/linux/wireguard.h), read in-process: a `wg show`

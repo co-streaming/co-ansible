@@ -9,6 +9,7 @@ Environment=HUB_TUNNELS={{ cobol_mgmt__tunnels }}
 Environment=HUB_MGMT_IP={{ cobol_mgmt__mgmt_ip }}
 Environment=HUB_BACKPACKS={{ cobol_mgmt__backpacks | map(attribute='index') | join(' ') }}
 Environment=HUB_DEAD_AFTER={{ cobol_mgmt__dead_after }}
+Environment="HUB_DUP_UDP_PORTS={{ cobol_mgmt__dup_udp_ports | join(' ') }}"
 ExecStart=/usr/local/sbin/cobol-mgmt-hub
 Restart=always
 RestartSec=2
