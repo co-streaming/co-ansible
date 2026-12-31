@@ -117,6 +117,8 @@
     executable: /bin/bash
   register: mumble__mptcpwrap
   changed_when: false
+  check_mode: false  # read-only; --check needs its output for the drop-in below
+  failed_when: mumble__mptcpwrap.rc != 0 and not ansible_check_mode  # --check: maybe not installed yet
   when: mumble__mptcp
 
 - name: Drop-in directory for mumble-server
@@ -125,6 +127,7 @@
     path: /etc/systemd/system/mumble-server.service.d
     state: directory
     mode: "0755"
+  when: mumble__mptcp
 
 - name: The Mumble server listens over MPTCP
   become: true
