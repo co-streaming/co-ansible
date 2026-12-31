@@ -3,6 +3,7 @@
   ansible.builtin.systemd:
     name: mumble-server
     state: restarted
+    daemon_reload: true  # the MPTCP drop-in
 
 - name: Restart mumble timers
   become: true

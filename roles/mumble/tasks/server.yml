@@ -103,9 +103,48 @@
 - name: Install mumble-server
   become: true
   ansible.builtin.apt:
-    name: [mumble-server, openssl]
+    name: "{{ ['mumble-server', 'openssl'] + (['mptcpize'] if mumble__mptcp else []) }}"
     state: present
     install_recommends: false
+
+# --- MPTCP (broadcast-over-lte#240): the backpacks connect over their per-modem tunnels with
+# MPTCP, but a plain TCP listener makes every connection fall back to one subflow, so losing that
+# modem ends the session. mptcpize turns the server's TCP sockets into MPTCP ones; UDP (voice) is
+# untouched. The same as cobol_mgmt does for sshd.
+- name: Find the mptcpize library
+  ansible.builtin.shell: set -o pipefail && dpkg -L libmptcpwrap0 | grep -E 'libmptcpwrap\.so\.0$'
+  args:
+    executable: /bin/bash
+  register: mumble__mptcpwrap
+  changed_when: false
+  when: mumble__mptcp
+
+- name: Drop-in directory for mumble-server
+  become: true
+  ansible.builtin.file:
+    path: /etc/systemd/system/mumble-server.service.d
+    state: directory
+    mode: "0755"
+
+- name: The Mumble server listens over MPTCP
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/mumble-server.service.d/mptcp.conf
+    content: |
+      # Managed by Ansible (co-ansible mumble, broadcast-over-lte#240): MPTCP for the backpacks
+      [Service]
+      Environment=LD_PRELOAD={{ mumble__mptcpwrap.stdout }}
+    mode: "0644"
+  when: mumble__mptcp
+  notify: Restart mumble-server
+
+- name: The Mumble server without MPTCP
+  become: true
+  ansible.builtin.file:
+    path: /etc/systemd/system/mumble-server.service.d/mptcp.conf
+    state: absent
+  when: not mumble__mptcp
+  notify: Restart mumble-server
 
 # --- TLS certificate: Caddy's, kept fresh by a timer
 - name: Certificate sync and metrics scripts
