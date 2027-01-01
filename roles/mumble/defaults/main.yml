@@ -51,6 +51,10 @@ mumble__message_limit: 5
 mumble__message_burst: 20
 
 mumble__port: 64738
+# The server's TCP over MPTCP (mptcpize), so a backpack's connection has a subflow in each of its
+# modem tunnels and survives one dropping out (broadcast-over-lte#240). Phones and the director's
+# desktop aren't affected: they speak plain TCP and the server answers in plain TCP.
+mumble__mptcp: true
 # Ice (the admin interface), on 127.0.0.1 only: hubd makes people's own accounts and keeps their
 # places through it
 mumble__ice_port: 6502                   # TCP (control, voice fallback) + UDP (voice)

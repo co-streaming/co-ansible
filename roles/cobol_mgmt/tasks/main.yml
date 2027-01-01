@@ -1,7 +1,7 @@
-- name: Install WireGuard tools and mptcpize
+- name: Install WireGuard tools, mptcpize and nft
   become: true
   ansible.builtin.apt:
-    name: [wireguard-tools, mptcpize]
+    name: [wireguard-tools, mptcpize, nftables]
     state: present
     install_recommends: false
 
@@ -326,6 +326,8 @@
     executable: /bin/bash
   register: cobol_mgmt__mptcpwrap
   changed_when: false
+  check_mode: false  # read-only; --check needs its output for the drop-in below
+  failed_when: cobol_mgmt__mptcpwrap.rc != 0 and not ansible_check_mode  # --check: maybe not installed yet
   when: cobol_mgmt__sshd_mptcp
 
 - name: The SSH daemon still starts with it (a broken sshd would lock us out)
