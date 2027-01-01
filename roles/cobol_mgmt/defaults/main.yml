@@ -32,6 +32,12 @@ cobol_mgmt__ops_peers: []
 # every second over every tunnel with an uplink): dead after this many seconds of silence.
 cobol_mgmt__dead_after: 4
 
+# UDP from these hub ports to the backpacks goes out through every tunnel at once (nftables dup),
+# not only the one the route picks: talkback (mumble-server, 64738) loses no voice when a modem
+# drops out. The backpack drops the duplicates (Mumble's crypt), and sends its own the same way
+# (voiced, broadcast-over-lte#240). [] = off.
+cobol_mgmt__dup_udp_ports: [64738]
+
 # sshd's outgoing connections (ProxyJump to a backpack) use MPTCP: LD_PRELOAD of mptcpize's
 # library in ssh.service. The listening socket stays as it is.
 cobol_mgmt__sshd_mptcp: true

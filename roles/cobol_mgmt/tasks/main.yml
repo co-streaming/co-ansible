@@ -1,7 +1,7 @@
-- name: Install WireGuard tools and mptcpize
+- name: Install WireGuard tools, mptcpize and nft
   become: true
   ansible.builtin.apt:
-    name: [wireguard-tools, mptcpize]
+    name: [wireguard-tools, mptcpize, nftables]
     state: present
     install_recommends: false
 
